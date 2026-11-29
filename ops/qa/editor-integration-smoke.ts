@@ -187,6 +187,53 @@ try {
   assert.equal(git.pulls.length, 1);
   assert.equal(git.pulls[0]!.draft, true);
   assert.equal(git.pulls[0]!.base.ref, "main");
+  // Recover a stale working-head SHA using the real editor API, then check the compact workflow UI.
+  const externalHead = git.advance(branch, {});
+  assert.notEqual(externalHead, first.commit);
+  const branchSync = page.getByRole("region", { name: "ブランチの同期", exact: true });
+  await branchSync.getByRole("button", { name: "ブランチを同期", exact: true }).click();
+  await branchSync.getByText("main：取込済み", { exact: true }).waitFor();
+  const time = branchSync.locator("time");
+  await time.waitFor();
+  const checkedAt = await time.getAttribute("datetime");
+  assert(checkedAt && Math.abs(Date.now() - Date.parse(checkedAt)) < 120_000);
+  assert.match(await time.innerText(), /最終確認\s+\d{4}\/\d{2}\/\d{2}/u);
+  assert.equal(git.refs.get(branch), externalHead, "SHA-only recovery must not make a Git commit");
+  assert.equal(await page.locator(".conflict-panel").count(), 0);
+  for (const width of [320, 390, 1365]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const selector of [".branch-sync", ".editor-actions"]) {
+      const metrics = await page
+        .locator(selector)
+        .first()
+        .evaluate((element) => ({
+          width: element.clientWidth,
+          scroll: element.scrollWidth,
+          buttons: Array.from(element.querySelectorAll("button"), (button) => {
+            const bounds = button.getBoundingClientRect();
+            const parent = element.getBoundingClientRect();
+            return {
+              width: bounds.width,
+              inside: bounds.left >= parent.left - 1 && bounds.right <= parent.right + 1,
+            };
+          }),
+        }));
+      assert(metrics.scroll <= metrics.width + 1, selector + " overflows at " + width);
+      assert(metrics.buttons.every((button) => button.inside && button.width > 0));
+    }
+    assert.equal(
+      await page.locator(".editor-actions button").first().innerText(),
+      "原稿と添削を保存",
+    );
+    assert(
+      await page
+        .locator(".editor-actions button")
+        .first()
+        .evaluate((button) => button.classList.contains("primary")),
+    );
+    if (width === 390) await page.screenshot({ path: resolve(output, "workflow-mobile-390.png") });
+  }
+  await page.setViewportSize({ width: 1365, height: 1000 });
   // Article-level review is private and must not produce an empty Git commit.
   await panel(page, "添削を開く", page.getByRole("region", { name: "本文の添削" }));
   const articleTarget = page.getByRole("button", { name: "記事全体への指摘", exact: true });
@@ -197,12 +244,15 @@ try {
     .getByRole("region", { name: "本文の添削" })
     .getByRole("button", { name: "指摘を追加", exact: true })
     .click();
+  // Reproduce the real report: the body is saved, the review is private and pending,
+  // and another client changed the branch head without changing the article.
+  const reviewHead = git.advance(branch, {});
   await page.getByRole("button", { name: "原稿と添削を保存", exact: true }).click();
   await page
     .locator(".message")
     .filter({ hasText: "本文の変更がないためGit更新は省略しました。添削を非公開で同期しました。" })
     .waitFor();
-  assert.equal(git.refs.get(branch), first.commit, "review-only save must keep the Git head");
+  assert.equal(git.refs.get(branch), reviewHead, "review-only save must keep the latest Git head");
   const reviewState = (await new DraftStore(bucket).read()).state;
   const reviewRecord = Object.values(reviewState.drafts).find((d) => d.branch === branch);
   assert.equal(reviewRecord?.review?.comments.length, 1);

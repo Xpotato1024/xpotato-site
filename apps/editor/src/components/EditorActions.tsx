@@ -26,23 +26,22 @@ export function EditorActions({
   return (
     <>
       <footer className="editor-actions">
+        <button
+          type="button"
+          className="primary"
+          disabled={!authenticated || busy || hasIssues}
+          onClick={onSave}
+        >
+          原稿と添削を保存
+        </button>
+        <button type="button" disabled={!authenticated || busy || !synced} onClick={onCreatePR}>
+          Draft PRを開く
+        </button>
         <button type="button" onClick={onExport}>
           MDX書き出し
         </button>
         <button type="button" onClick={onExportBundle}>
           画像付きバックアップ
-        </button>
-        <span className="action-spacer" />
-        <button type="button" disabled={!authenticated || busy || hasIssues} onClick={onSave}>
-          原稿と添削を保存
-        </button>
-        <button
-          type="button"
-          className="primary"
-          disabled={!authenticated || busy || !synced}
-          onClick={onCreatePR}
-        >
-          Draft PRを開く
         </button>
       </footer>
       {pr && (
@@ -54,7 +53,7 @@ export function EditorActions({
         </p>
       )}
       <p className="publication-note">
-        公開Gitへの保存内容とPR履歴は第三者にも閲覧可能です。ここでの保存・PR作成は、本番公開や媒体の公開承認ではありません。
+        Gitの原稿・PR履歴は公開されます。保存・PR作成だけではサイトに公開されません。
       </p>
     </>
   );

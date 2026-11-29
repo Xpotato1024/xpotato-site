@@ -51,13 +51,52 @@ export function acceptMainSync(
     ...(pending ? { pendingRegistryChanges: pending } : { pendingRegistryChanges: undefined }),
   };
 }
-export function mainSyncLabel(state: DraftBranchSyncResult | null, draft: LocalDraft): string {
-  if (!draft.workingBranch) return "Gitに未接続";
-  if (!state || state.branch !== draft.workingBranch || state.head !== draft.baseCommit)
-    return "mainとの同期状態は未確認";
-  if (state.status === "conflict") return "mainとの競合：原稿と添削は保持されています";
-  if (state.status === "ready") return "mainから " + state.behind + " コミット遅れ";
-  return "main追従済み（確認時点）";
+export interface MainSyncObservation extends DraftBranchSyncResult {
+  draftId: string;
+  path: string;
+  checkedAt: string;
+}
+
+export function observeMainSync(
+  result: DraftBranchSyncResult,
+  draft: LocalDraft,
+  checkedAt = new Date().toISOString(),
+): MainSyncObservation {
+  return { ...result, draftId: draft.id, path: draft.path, checkedAt };
+}
+
+export function currentMainSync(
+  state: MainSyncObservation | null,
+  draft: LocalDraft,
+): MainSyncObservation | null {
+  return state &&
+    state.draftId === draft.id &&
+    state.path === draft.path &&
+    state.branch === draft.workingBranch &&
+    state.head === draft.baseCommit
+    ? state
+    : null;
+}
+
+export function mainSyncLabel(state: MainSyncObservation | null, draft: LocalDraft): string {
+  if (!draft.workingBranch) return "作業ブランチなし";
+  const observation = currentMainSync(state, draft);
+  if (!observation) return "main：未確認";
+  if (observation.status === "conflict") return "main：競合あり";
+  if (observation.status === "ready") return "main：" + observation.behind + "件の更新";
+  return "main：取込済み";
+}
+
+export function formatSyncTime(checkedAt: string): string {
+  const date = new Date(checkedAt);
+  return new Intl.DateTimeFormat("ja-JP", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
 }
 export function conflictHandoff(draft: LocalDraft, state: DraftBranchSyncResult) {
   const input = mainSyncIdentity(draft);

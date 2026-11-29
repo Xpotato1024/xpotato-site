@@ -31,7 +31,14 @@ import {
 } from "../../data/draft-identity.js";
 import { errorLabel } from "../../shared/messages.js";
 import type { DraftBranchSyncResult } from "@xpotato/editor-core/draft-branch";
-import { mainSyncIdentity, requestMainSync, acceptMainSync } from "../../data/draft-main.js";
+import {
+  mainSyncIdentity,
+  requestMainSync,
+  acceptMainSync,
+  observeMainSync,
+  type MainSyncObservation,
+} from "../../data/draft-main.js";
+import { acceptWorkingHead, WorkingHeadConflict, type WorkingHead } from "../../data/draft-head.js";
 import { acceptGitSaveResult } from "../drafts/model.js";
 import type { DraftWorkspace } from "../drafts/useDraftWorkspace.js";
 import schema from "../../../../../content/registry/editor.json";
@@ -78,7 +85,7 @@ export function useGitWorkspace(
     schema as TaxonomySnapshot,
   );
   const [pr, setPr] = useState<PullRequest | null>(null);
-  const [mainSync, setMainSync] = useState<DraftBranchSyncResult | null>(null);
+  const [mainSync, setMainSync] = useState<MainSyncObservation | null>(null);
   const mainSyncRunning = useRef(false);
   const [conflict, setConflict] = useState<{
     base: string;
@@ -347,6 +354,7 @@ export function useGitWorkspace(
     if (intent === "revise" && metadata.draft)
       throw new Error("下書きの原稿です。「下書きの続き」から開いてください。");
     let followed: DraftBranchSyncResult | null = null;
+    let followedAt = "";
     const selectedBeforeFollow = selected.commit;
     if (intent === "drafts" && selected.branch.startsWith("content/")) {
       assertOpeningCurrent();
@@ -359,6 +367,7 @@ export function useGitWorkspace(
         },
         true,
       );
+      followedAt = new Date().toISOString();
       if (followed.status === "synced") {
         if (!followed.manifest || followed.previousHead !== selected.commit)
           throw Error("DRAFT_MAIN_RESPONSE_INVALID");
@@ -541,7 +550,7 @@ export function useGitWorkspace(
           : "この端末の下書きを最新のGit原稿で再開しました。",
       );
     }
-    setMainSync(followed);
+    setMainSync(followed ? observeMainSync(followed, opened, followedAt) : null);
     if (followed?.status === "conflict")
       onNotice(
         "mainとの競合があります。下書きはそのまま開きました。「保存と確認」でAIへの引継ぎ情報を取得できます。",
@@ -613,46 +622,135 @@ export function useGitWorkspace(
     );
   }
 
-  async function followCurrentDraft(apply = true): Promise<DraftBranchSyncResult | null> {
-    const initial = workspace.current.current;
-    if (!initial.workingBranch || !initial.baseCommit) return null;
-    if (mainSyncRunning.current) throw Error("mainとの同期処理中です。");
-    mainSyncRunning.current = true;
+  function requireSameDraft(initial: LocalDraft) {
+    const current = workspace.current.current;
+    if (
+      current.id !== initial.id ||
+      current.path !== initial.path ||
+      current.workingBranch !== initial.workingBranch
+    ) {
+      throw Error("GIT_DRAFT_CHANGED");
+    }
+    return current;
+  }
+
+  async function applyHeadUpdate(
+    initial: LocalDraft,
+    transform: (draft: LocalDraft) => LocalDraft,
+  ) {
+    // Re-evaluate the latest in-memory edit at the transaction boundary, not the submitted text.
+    await updateLocalDraft(initial.id, initial, () => transform(requireSameDraft(initial)), {
+      requireExistingActive: true,
+    });
+    workspace.requireExistingDraft(initial.id);
+    workspace.setDraft(() => transform(requireSameDraft(initial)));
+    await workspace.persist("Gitの版を更新");
+  }
+
+  async function refreshWorkingHead(initial: LocalDraft): Promise<LocalDraft> {
+    const head = await request<GitSnapshot>("/snapshot" + query({ branch: initial.workingBranch }));
+    if (head.branch !== initial.workingBranch) throw Error("GIT_DRAFT_CHANGED");
+    requireSameDraft(initial);
+    if (head.commit === initial.baseCommit) return initial;
+    setMainSync(null);
+    const [document, manifest] = await Promise.all([
+      request<{ source: string; path: string }>(
+        "/document" + query({ ...head, path: initial.path }),
+      ).catch((error: unknown) => {
+        if (error instanceof EditorApiError && error.code === "GIT_NOT_FOUND") return undefined;
+        throw error;
+      }),
+      request<TaxonomySnapshot>("/manifest" + query({ ...head })),
+    ]);
+    if (document && document.path !== initial.path) throw Error("GIT_SOURCE_IDENTITY_CHANGED");
+    if ((manifest as { contractHash?: string }).contractHash !== schema.contractHash) {
+      throw Error("EDITOR_CONTRACT_VERSION_UNSUPPORTED");
+    }
+    const incoming: WorkingHead = {
+      head,
+      ...(document ? { source: document.source } : {}),
+      manifest,
+    };
+    const transform = (draft: LocalDraft) => acceptWorkingHead(draft, initial, incoming);
     try {
-      const input = mainSyncIdentity(initial);
-      await workspace.persist("main追従前");
-      const result = await requestMainSync(input, apply);
-      if (workspace.current.current.id !== initial.id)
-        throw Error("下書きが切り替わりました。元の下書きを開き直してください。");
+      const submitted = transform(initial);
+      await applyHeadUpdate(initial, transform);
+      setConflict(null);
+      onNotice("作業ブランチの更新を取り込みました。");
+      return submitted;
+    } catch (error) {
+      if (
+        error instanceof WorkingHeadConflict &&
+        error.kind !== "identity" &&
+        document &&
+        workspace.current.current.id === initial.id
+      ) {
+        setConflict({
+          base: initial.baseSource ?? initial.syncedSource ?? "",
+          remote: document.source,
+          head,
+          manifest,
+          draftId: initial.id,
+        });
+      }
+      throw error;
+    }
+  }
+
+  async function refreshCurrentDraftHead() {
+    const initial = workspace.current.current;
+    if (!initial.workingBranch || !initial.baseCommit) return;
+    await workspace.persist("Gitの版を確認");
+    await refreshWorkingHead(initial);
+  }
+
+  async function followDraft(
+    initial: LocalDraft,
+    apply = true,
+  ): Promise<{ result: DraftBranchSyncResult | null; submitted: LocalDraft }> {
+    if (!initial.workingBranch || !initial.baseCommit) {
+      return { result: null, submitted: initial };
+    }
+    if (mainSyncRunning.current) throw Error("ブランチを同期中です。");
+    mainSyncRunning.current = true;
+    setMainSync(null);
+    try {
+      let submitted = initial;
+      await workspace.persist("ブランチ同期前");
+      let input = mainSyncIdentity(submitted);
+      let result: DraftBranchSyncResult;
+      try {
+        result = await requestMainSync(input, apply);
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "GIT_CONFLICT") throw error;
+        // A stale SHA is not necessarily a content conflict. Re-read the same branch
+        // at its exact head, then retry once; never overwrite divergent edits.
+        submitted = await refreshWorkingHead(submitted);
+        input = mainSyncIdentity(submitted);
+        result = await requestMainSync(input, apply);
+      }
+      const checkedAt = new Date().toISOString();
+      requireSameDraft(initial);
       if (result.status === "synced") {
-        // If the local registry has an unresolved conflict, keep the original local
-        // bytes and report it rather than dropping pending operations.
-        const updated = await updateLocalDraft(
-          initial.id,
-          initial,
-          (stored) =>
-            acceptMainSync(
-              workspace.current.current.id === initial.id ? workspace.current.current : stored,
-              input,
-              result,
-            ),
-          { requireExistingActive: true },
-        );
-        if (workspace.current.current.id === initial.id)
-          workspace.setDraft((current) => acceptMainSync(current, input, result));
-        if (updated.id === workspace.current.current.id) await workspace.persist("main追従結果");
+        const transform = (draft: LocalDraft) => acceptMainSync(draft, input, result);
+        submitted = transform(submitted);
+        await applyHeadUpdate(initial, transform);
         onNotice(
           (result.manifest as { contractHash?: string } | undefined)?.contractHash !==
             schema.contractHash
-            ? "mainの新しい部品契約を取り込みました。CMSを更新してください。"
-            : "mainの変更を取り込みました。",
+            ? "CMSを更新してください。"
+            : "mainの更新を取り込みました。",
         );
       }
-      setMainSync(result);
-      return result;
+      setMainSync(observeMainSync(result, requireSameDraft(initial), checkedAt));
+      return { result, submitted };
     } finally {
       mainSyncRunning.current = false;
     }
+  }
+
+  async function followCurrentDraft(apply = true): Promise<DraftBranchSyncResult | null> {
+    return (await followDraft(workspace.current.current, apply)).result;
   }
 
   async function saveGit() {
@@ -691,13 +789,10 @@ export function useGitWorkspace(
       if (submitted.workingBranch && submitted.baseCommit) {
         const currentBefore = workspace.current.current;
         if (currentBefore.id !== submitted.id) throw Error("下書きが切り替わりました。");
-        const followed = await followCurrentDraft();
-        if (followed?.status === "conflict")
-          throw Error(
-            "mainとの競合があります。下書きは保全しました。「保存と確認」の競合情報を使って解消してください。",
-          );
-        if (followed?.status === "synced")
-          submitted = acceptMainSync(submitted, mainSyncIdentity(submitted), followed);
+        const followed = await followDraft(submitted);
+        if (followed.result?.status === "conflict")
+          throw Error("mainとの競合があります。競合情報を書き出してください。");
+        submitted = followed.submitted;
         const latest = workspace.current.current;
         if (latest.id !== submitted.id || latest.baseCommit !== submitted.baseCommit)
           throw Error("下書きが更新されました。");
@@ -764,7 +859,9 @@ export function useGitWorkspace(
         onNotice("Gitへの保存は完了しました。保存中に変更した連載設定を比較してください。");
       } else {
         setMainSync((current) =>
-          current?.branch === submitted.workingBranch &&
+          current?.draftId === submitted.id &&
+          current.path === submitted.path &&
+          current.branch === submitted.workingBranch &&
           current.head === submitted.baseCommit &&
           current.status !== "conflict"
             ? { ...current, head: result.commit }
@@ -805,8 +902,9 @@ export function useGitWorkspace(
     if (
       !draft.workingBranch ||
       !draft.syncedCommit ||
+      draft.syncedCommit !== draft.baseCommit ||
       draft.syncedSource !== draft.source ||
-      draft.pendingRegistryChanges
+      hasPendingRegistryChanges(draft)
     ) {
       throw new Error("最新の変更を先にGitへ保存してください。");
     }
@@ -826,7 +924,17 @@ export function useGitWorkspace(
 
   async function resolveConflict(source: string, registry: "local" | "remote") {
     if (!conflict || workspace.current.current.id !== conflict.draftId) return;
-    parseDraft(source);
+    const contentId = mainSyncIdentity(workspace.current.current).contentId;
+    const selected = parseDraft(source).data;
+    if (
+      selected.id !== contentId ||
+      selected.draft !== true ||
+      !conflict.remote ||
+      parseDraft(conflict.remote).data.id !== contentId
+    ) {
+      throw Error("GIT_SOURCE_IDENTITY_CHANGED");
+    }
+    const remoteIsDraft = parseDraft(conflict.remote).data.draft === true;
     await workspace.persist("競合の解決前");
     if (workspace.current.current.id !== conflict.draftId) return;
     workspace.setDraft((current) => {
@@ -852,18 +960,24 @@ export function useGitWorkspace(
           seriesBase: remote,
         };
       }
+      const { syncedCommit: _syncedCommit, syncedSource: _syncedSource, ...local } = current;
       return {
-        ...current,
+        ...local,
         source,
         baseCommit: conflict.head.commit,
         baseSource: conflict.remote,
+        ...(remoteIsDraft
+          ? { syncedCommit: conflict.head.commit, syncedSource: conflict.remote }
+          : {}),
         registrySnapshot: conflict.manifest,
         pendingRegistryChanges:
           registry === "remote" ? undefined : reconcileRegistryChanges(conflict.manifest, pending),
       };
     });
+    setMainSync(null);
     setConflict(null);
-    onNotice("比較結果を原稿へ反映しました。確認してGitへ保存してください。");
+    await workspace.persist("競合解決後");
+    onNotice("比較結果を反映しました。未同期の変更を保存してください。");
   }
 
   return {
@@ -889,6 +1003,7 @@ export function useGitWorkspace(
     saveGit,
     mainSync,
     followCurrentDraft,
+    refreshCurrentDraftHead,
     createPR,
   };
 }

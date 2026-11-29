@@ -754,7 +754,7 @@ h3 {
 .publication-stages li {
   display: flex;
   gap: 0.6rem;
-  padding: 0.5rem 0;
+  padding: 0.2rem 0;
   color: var(--text-muted);
 }
 .publication-stages li::before {
@@ -767,12 +767,38 @@ h3 {
 }
 .editor-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.5rem;
-  margin-block: 1rem;
+  margin-block: 0.75rem;
 }
-.action-spacer {
-  display: none;
+.branch-sync {
+  border-block: 1px solid var(--border-divider);
+  padding-block: 0.65rem;
+  margin-block: 0.75rem;
+}
+.branch-sync > .branch-sync-row {
+  @apply flex flex-wrap items-center justify-between gap-2;
+}
+.branch-sync-status {
+  @apply min-w-0 text-cms-control;
+  flex: 1 1 10rem;
+}
+.branch-sync-status time {
+  @apply block text-cms-label text-cms-muted;
+  font-variant-numeric: tabular-nums;
+}
+.branch-sync-row > button {
+  @apply shrink-0;
+}
+.branch-sync-details {
+  @apply mt-2 min-w-0 text-cms-label;
+  overflow-wrap: anywhere;
+}
+.branch-sync-details ul {
+  @apply my-2 list-none p-0;
+}
+.branch-sync-details li + li {
+  @apply mt-1;
 }
 .publication-note,
 .pr-link a {

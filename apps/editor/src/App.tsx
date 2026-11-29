@@ -23,9 +23,8 @@ import type { DraftKind } from "./features/drafts/model.js";
 import { usePreviewMedia } from "./features/editing/usePreviewMedia.js";
 import { useGitWorkspace, type BranchPlan } from "./features/git/useGitWorkspace.js";
 import { download } from "./shared/download.js";
-import { query, request } from "./data/api.js";
+
 import { hasPendingRegistryChanges, hasUnsyncedReview } from "./data/draft-identity.js";
-import { mainSyncLabel, conflictHandoff } from "./data/draft-main.js";
 import { errorLabel } from "./shared/messages.js";
 import { useEditorEnvironment } from "./shared/useEditorEnvironment.js";
 import type { EditorSeriesPreview } from "./preview.js";
@@ -69,6 +68,9 @@ const MediaPanel = lazy(() =>
 );
 const HistoryPanel = lazy(() =>
   import("./components/HistoryPanel.js").then((m) => ({ default: m.HistoryPanel })),
+);
+const BranchSyncPanel = lazy(() =>
+  import("./components/BranchSyncPanel.js").then((m) => ({ default: m.BranchSyncPanel })),
 );
 const ConflictPanel = lazy(() =>
   import("./components/ConflictPanel.js").then((m) => ({ default: m.ConflictPanel })),
@@ -423,20 +425,19 @@ export default function App() {
     await workspace.persist("原稿と添削の保存前");
     const bodyChanged =
       !initial.syncedCommit ||
+      initial.syncedCommit !== initial.baseCommit ||
       initial.source !== initial.syncedSource ||
       hasPendingRegistryChanges(initial);
     if (bodyChanged) await git.saveGit();
-    else {
-      const snapshot = await request<GitSnapshot>(
-        "/snapshot" + query({ branch: initial.workingBranch }),
-      );
-      if (snapshot.commit !== initial.baseCommit)
-        throw Error("Gitの原稿が更新されています。下書きを開き直してから保存してください。");
-    }
+    else await git.refreshCurrentDraftHead();
     const saved = workspace.current.current;
     if (saved.id !== initial.id)
       throw Error("原稿が切り替わりました。元の下書きを開いて添削の保存状態を確認してください。");
-    if (saved.workingBranch && saved.registrySnapshot && bodyChanged)
+    if (
+      saved.workingBranch &&
+      saved.registrySnapshot &&
+      (bodyChanged || saved.baseCommit !== initial.baseCommit)
+    )
       await registry.acceptExternalSave(
         { branch: saved.workingBranch, commit: saved.baseCommit },
         saved.registrySnapshot,
@@ -571,7 +572,10 @@ export default function App() {
       </main>
     );
   const isSynced = Boolean(
-    draft.syncedCommit && draft.syncedSource === draft.source && !draft.pendingRegistryChanges,
+    draft.syncedCommit &&
+    draft.syncedCommit === draft.baseCommit &&
+    draft.syncedSource === draft.source &&
+    !hasPendingRegistryChanges(draft),
   );
   const reviewPending = hasUnsyncedReview(draft);
   const isPage = panel !== null && pagePanels.includes(panel);
@@ -582,10 +586,8 @@ export default function App() {
         <EditorHeader
           online={environment.online}
           localStatus={
-            workspace.localStatus === "保存済み"
-              ? !isSynced || reviewPending
-                ? "端末保存済み・未同期"
-                : "端末保存済み・同期済み"
+            workspace.localStatus === "この端末に保存済み" && (!isSynced || reviewPending)
+              ? "端末保存済み・未同期"
               : workspace.localStatus
           }
           menuOpen={panel === "menu"}
@@ -1004,21 +1006,25 @@ export default function App() {
                     {panel === "workflow" && (
                       <>
                         <ol className="publication-stages">
-                          <li data-complete="true">端末に保存</li>
+                          <li data-complete={workspace.localStatus === "この端末に保存済み"}>
+                            端末：
+                            {workspace.localStatus === "この端末に保存済み"
+                              ? "保存済み"
+                              : workspace.localStatus}
+                          </li>
                           <li data-complete={isSynced}>
-                            {isSynced ? "Gitに保存済み" : "Gitに未保存の変更"}
+                            本文：{isSynced ? "Git保存済み" : "Git未保存"}
                           </li>
-                          <li data-complete={!reviewPending}>
+                          <li data-complete={!reviewPending && draft.annotations !== undefined}>
+                            添削：
                             {reviewPending
-                              ? "添削に未同期の変更"
-                              : draft.annotations?.length
-                                ? "添削は同期済み"
-                                : "端末の指摘なし"}
+                              ? "未同期"
+                              : draft.annotations === undefined
+                                ? "未取得"
+                                : draft.annotations.length
+                                  ? "保存済み"
+                                  : "端末に指摘なし"}
                           </li>
-                          <li data-complete={Boolean(git.pr)}>
-                            {git.pr ? "レビューを作成済み" : "レビュー待ち"}
-                          </li>
-                          <li>公開は別途確認</li>
                         </ol>
                         {!git.auth.authenticated && (
                           <a
@@ -1035,8 +1041,19 @@ export default function App() {
                             GitHubと接続
                           </a>
                         )}
-                        <ConnectionStatus auth={git.auth} />
-                        {git.conflict && (
+                        <BranchSyncPanel
+                          draft={draft}
+                          observation={git.mainSync}
+                          workingConflict={git.conflict?.draftId === draft.id}
+                          authenticated={git.auth.authenticated}
+                          busy={busy}
+                          onSync={() =>
+                            void act(async () => {
+                              await git.followCurrentDraft();
+                            })
+                          }
+                        />
+                        {git.conflict?.draftId === draft.id && (
                           <ConflictPanel
                             key={git.conflict.head.commit}
                             conflict={git.conflict}
@@ -1046,6 +1063,7 @@ export default function App() {
                             }
                           />
                         )}
+                        <ConnectionStatus auth={git.auth} />
                         <details className="validation-panel" open={git.issues.length > 0}>
                           <summary>
                             {git.issues.length
@@ -1059,8 +1077,8 @@ export default function App() {
                         <EditorActions
                           authenticated={git.auth.authenticated}
                           busy={busy}
-                          hasIssues={git.issues.length > 0}
-                          synced={isSynced && !reviewPending}
+                          hasIssues={git.issues.length > 0 || git.conflict?.draftId === draft.id}
+                          synced={isSynced && !reviewPending && git.conflict?.draftId !== draft.id}
                           pr={git.pr}
                           onExport={() =>
                             download(
@@ -1072,57 +1090,6 @@ export default function App() {
                           onSave={() => void act(saveArticle)}
                           onCreatePR={() => void act(git.createPR)}
                         />
-                        <div className="editor-actions">
-                          <span>{mainSyncLabel(git.mainSync, draft)}</span>
-                          <button
-                            type="button"
-                            disabled={busy || !git.auth.authenticated || !draft.workingBranch}
-                            onClick={() =>
-                              void act(async () => {
-                                await git.followCurrentDraft();
-                              })
-                            }
-                          >
-                            mainとの同期を確認
-                          </button>
-                          {git.mainSync?.status === "conflict" &&
-                            git.mainSync.head === draft.baseCommit &&
-                            git.mainSync.branch === draft.workingBranch && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void act(async () =>
-                                    download(
-                                      "draft-main-conflict.json",
-                                      new Blob(
-                                        [
-                                          JSON.stringify(
-                                            conflictHandoff(draft, git.mainSync!),
-                                            null,
-                                            2,
-                                          ),
-                                        ],
-                                        { type: "application/json" },
-                                      ),
-                                    ),
-                                  )
-                                }
-                              >
-                                競合情報を書き出す
-                              </button>
-                            )}
-                        </div>
-                        {git.mainSync?.status === "conflict" &&
-                          git.mainSync.head === draft.baseCommit &&
-                          git.mainSync.branch === draft.workingBranch && (
-                            <div className="notice">
-                              {git.mainSync.conflicts.map((c) => (
-                                <p key={c.path}>
-                                  {c.path}：{c.reason}
-                                </p>
-                              ))}
-                            </div>
-                          )}
                         <AstroReview
                           draft={draft}
                           authenticated={git.auth.authenticated}
