@@ -58,10 +58,8 @@ export function AstroReview({
       const followed = await onPrepare?.();
       if (followed?.status === "conflict")
         throw Error("mainとの競合があります。先に競合を解消してください。");
-      if (followed?.status === "synced") {
-        setMessage(
-          "mainの変更を取り込みました。新しいcommitのAstroレビュー生成後に再取得してください。",
-        );
+      if (followed && (followed.status === "synced" || followed.head !== draft.baseCommit)) {
+        setMessage("原稿の版が更新されました。新しい版のレビューを取得してください。");
         return;
       }
       const result = await loadAstroReview(draft);

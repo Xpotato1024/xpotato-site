@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { GitWorkspace } from "../features/git/useGitWorkspace.js";
 import type { LocalDraft } from "../data/storage.js";
+import { download } from "../shared/download.js";
 export function ConflictPanel({
   conflict,
   draft,
@@ -17,7 +18,38 @@ export function ConflictPanel({
   return (
     <section className="conflict-panel">
       <h2>変更の競合</h2>
-      <p>Gitの原稿が更新されています。比較して、保存する原稿を選びます。</p>
+      <p>原稿・添削は保持されています。</p>
+      <button
+        type="button"
+        onClick={() =>
+          download(
+            "draft-branch-conflict.json",
+            new Blob(
+              [
+                JSON.stringify(
+                  {
+                    protocol: "xpotato-working-branch-conflict-v1",
+                    branch: draft.workingBranch,
+                    path: draft.path,
+                    baseCommit: draft.baseCommit,
+                    head: conflict.head.commit,
+                    base: conflict.base,
+                    remote: conflict.remote,
+                    source: draft.source,
+                    annotations: draft.annotations ?? [],
+                    pendingRegistryChanges: draft.pendingRegistryChanges,
+                  },
+                  null,
+                  2,
+                ),
+              ],
+              { type: "application/json" },
+            ),
+          )
+        }
+      >
+        競合情報を書き出す
+      </button>
       <details>
         <summary>編集開始時</summary>
         <pre>{conflict.base || "比較用の原稿はありません。"}</pre>
@@ -25,8 +57,12 @@ export function ConflictPanel({
       <details open>
         <summary>Gitの最新版</summary>
         <pre>{conflict.remote}</pre>
-        <button type="button" onClick={() => setSource(conflict.remote)}>
-          最新版を採用
+        <button
+          type="button"
+          disabled={!conflict.remote}
+          onClick={() => setSource(conflict.remote)}
+        >
+          Git版を採用
         </button>
       </details>
       <label>
@@ -39,7 +75,7 @@ export function ConflictPanel({
         />
       </label>
       <button type="button" onClick={() => setSource(draft.source)}>
-        手元の原稿に戻す
+        端末版を採用
       </button>
       {draft.pendingRegistryChanges && (
         <details open>

@@ -1,8 +1,12 @@
 export const errorLabel = (message: string) =>
   (
     ({
-      GIT_CONFLICT:
-        "他の端末またはAIがブランチを更新しました。手元の下書きは保持しています。競合の内容を確認して解決してください。",
+      GIT_CONFLICT: "Gitの版が変わりました。「ブランチを同期」で再取得してください。",
+      GIT_DRAFT_CHANGED: "原稿が切り替わりました。対象の原稿で操作し直してください。",
+      GIT_CONTENT_CONFLICT: "本文が競合しています。比較して解決してください。",
+      GIT_REGISTRY_CONFLICT: "分類・連載が競合しています。比較して解決してください。",
+      GIT_SOURCE_IDENTITY_CHANGED:
+        "Gitの原稿が削除・変更されました。バックアップを取得してください。",
       PR_NOT_DRAFT: "このブランチにはレビュー中のPRがあります。既存PRを確認してください。",
       AUTH_REQUIRED: "GitHubへの接続が必要です。",
       AUTH_EXPIRED: "接続の有効期限が切れました。ローカルの下書きを保持したまま再接続できます。",

@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { acceptMainSync, conflictHandoff, mainSyncIdentity, mainSyncLabel } from "./draft-main.js";
+import {
+  acceptMainSync,
+  conflictHandoff,
+  mainSyncIdentity,
+  mainSyncLabel,
+  observeMainSync,
+  currentMainSync,
+  formatSyncTime,
+} from "./draft-main.js";
 import { createLocalDraft } from "../features/drafts/model.js";
 import { updateDraft, parseDraft } from "@xpotato/editor-core/draft";
 import type { DraftBranchSyncResult } from "@xpotato/editor-core/draft-branch";
@@ -74,6 +82,12 @@ describe("local main-follow receipt", () => {
       source: local.source,
       contentId: parseDraft(local.source).data.id,
     });
-    expect(mainSyncLabel(result, { ...local, baseCommit: b })).toContain("未確認");
+    const observed = observeMainSync(result, local, "2025-11-29T02:20:00.000Z");
+    expect(mainSyncLabel(observed, { ...local, baseCommit: b })).toContain("未確認");
+    expect(currentMainSync(observed, { ...local, id: crypto.randomUUID() })).toBeNull();
+    expect(currentMainSync(observed, { ...local, path: "other.mdx" })).toBeNull();
+    expect(currentMainSync(observed, local)?.checkedAt).toBe("2025-11-29T02:20:00.000Z");
+    expect(formatSyncTime(observed.checkedAt)).toContain("2025");
+    expect(mainSyncLabel(observed, local)).toBe("main：競合あり");
   });
 });
