@@ -64,10 +64,11 @@ git grep -in -e 'xpotato1024/xpotato-site' -e EDITOR_REPOSITORY -e github.reposi
 # 上記の REPO に対して実行。移管前は FILE=before.json、移管後は FILE=after.json。
 snapshot() (
   set -e
-  repo_json=$(gh api "repos/$REPO" --jq '{id,full_name,default_branch,visibility}')
+  repo_json=$(gh api "repos/$REPO" --jq '{id,full_name,default_branch,visibility,owner_id:.owner.id}')
   main_json=$(gh api "repos/$REPO/branches/main" --jq '{sha:.commit.sha,protected}')
-  release_json=$(gh api "repos/$REPO/releases" --paginate --slurp |
-    jq -c '[.[][] | {id,tag_name,assets:[.assets[]|{id,name,size}]}]')
+  release_pages=$(gh api "repos/$REPO/releases" --paginate --slurp)
+  release_json=$(printf '%s\n' "$release_pages" |
+    jq -ce '[.[][] | {id,tag_name,assets:[.assets[]|{id,name,size}]}]')
   jq -n --argjson repo "$repo_json" --argjson main "$main_json" \
     --argjson releases "$release_json" '{repo:$repo,main:$main,releases:$releases}' > "$FILE"
 )
@@ -75,7 +76,7 @@ snapshot
 python3 ops/deployment/verify-transfer-receipt.py before.json after.json
 ```
 
-比較スクリプトはネットワークに接続しない。ルールの実際の適用、成果物の中身の SHA、実配備やサービスの疎通は別に確認する。
+比較スクリプトはネットワークに接続しない。履歴を付け替えた同名 repo や main の保護消失も不合格とする。ルールの実際の適用、成果物の中身の SHA、実配備やサービスの疎通は別に確認する。
 
 ## 接続先と過去の証跡を分ける方針
 
