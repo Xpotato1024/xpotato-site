@@ -1,0 +1,57 @@
+---
+id: "9b8e9bc3-5bd5-4c81-a883-438ab67e57ed"
+title: "ブラウザの性能計測で、Workerの通信を取りこぼす"
+description: "同じHTTP取得をWindowとDedicated Workerで実行し、Resource Timingとサーバーログで件数がどう見えるか確かめます。"
+category: software
+tags:
+  - benchmark
+  - debugging
+  - network
+  - performance
+draft: true
+---
+
+Windowの記録が0件でも、通信がゼロとは限らない。今回の計測では、Workerが取得した3件はWorker内に記録され、サーバーログにも3件残った。
+
+## なぜWindowからは見えないのか？
+
+Resource Timingは、画像や`fetch()`などによるリソースの取得を記録する仕組みだ。ページの実行環境であるWindowと、ページが起動したDedicated Workerには、それぞれに記録がある。ページと同じオリジンからWorkerが`fetch()`で取得したリソースは、Worker内で読める。[Resource Timing仕様](https://www.w3.org/TR/2026/CRD-resource-timing-20261130/#sec-performanceresourcetiming)・[Performance Timeline仕様](https://www.w3.org/TR/performance-timeline/#dom-performance-getentriesbytype)
+
+Workerで取得する場合、取得経路と記録の読み出し先は次のように分かれる。
+
+```text
+ページ（Window）    → ページ内の記録を読む
+Worker → HTTPサーバー
+  └──→ Worker内の記録を読む
+```
+
+次のコードは、実行した側のタイムラインで対象URLを数える。文書、favicon、`worker.js`は集計に含めない。
+
+```js
+const urls = [1, 2, 3].map(n => `${self.location.origin}/fixture/${n}`);
+const count = performance.getEntriesByType('resource')
+  .filter(entry => urls.includes(entry.name)).length;
+```
+
+## 取得する側を変えると、何件になるか？
+
+Chromium 158.0.8127.0で、取得元をWindowとDedicated Workerに切り替えた。各回とも新しいブラウザーコンテキストを使い、Service Workerはブロックした。localhostの同一オリジンから各4,096 Bの静的なHTTP応答を同じ順で取得し、3件とも`arrayBuffer()`で本文を読み終えてから集計した。各応答には`Cache-Control: no-store`を指定した。
+
+| 観測先 | ページで取得 | Workerで取得 |
+| --- | ---: | ---: |
+| Window内の記録 | 3件 | 0件 |
+| Worker内の記録 | — | 3件 |
+| Playwrightのpageイベント | 3件 | 3件 |
+| Playwrightのcontextイベント | 3件 | 3件 |
+| サーバーに届いたリクエスト | 3件 | 3件 |
+| HTTP応答本文の合計 | 12,288 B | 12,288 B |
+
+「—」は未計測、「0」は計測して該当する記録が0件だったことを示す。取得元を変えても、サーバーに届いたリクエスト数と配信した本文の合計は同じだった。12,288 Bは応答本文だけの値で、HTTPヘッダーを含む通信路上の転送量や処理時間は別に測る必要がある。
+
+## 実際のページで0件をどう確かめるか？
+
+まず対象URLと計測期間をそろえ、Worker経由の取得があればWorker内でも数える。初回（cold）と再訪（warm）は分け、HTTPキャッシュとService Workerの条件を記録する。サーバーへの到達は、そのサーバーのHTTPリクエストログで確かめる。キャッシュだけで完了した取得はそこに現れず、ログの件数からブラウザー側の処理時間も分からない。
+
+Pagefindは既定でWeb Workerを使う。[Pagefind公式ドキュメント](https://pagefind.app/docs/hosting/#web-workers)
+
+別の合成テストでは、Pagefind 1.6.0で短い記事20件と30件の索引を作り、初回の検索結果データを取得し終えるまでを測った。どちらも、Windowの記録では2件、ローカルHTTPサーバーでは検索に関わる7リクエストだった。計測用ページや終了マーカーは含めていない。この数字は小さな合成索引での計測例で、Pagefindの検索速度や本番サイトの通信量を示すものではない。

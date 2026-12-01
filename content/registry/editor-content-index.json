@@ -42,6 +42,14 @@
       "education": false
     },
     {
+      "contentId": "9b8e9bc3-5bd5-4c81-a883-438ab67e57ed",
+      "path": "content/articles/browser-worker-network-measurement.mdx",
+      "title": "ブラウザの性能計測で、Workerの通信を取りこぼす",
+      "collection": "blog",
+      "draft": true,
+      "education": false
+    },
+    {
       "contentId": "d422c494-da2b-4826-b3c3-5f154e67ac09",
       "path": "content/articles/codex-sqlite-write-amplification-mitigation.mdx",
       "title": "Codex の SQLite ログ書き込みを調査して SSD write amplification を封じ込めた記録",
