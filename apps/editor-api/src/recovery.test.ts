@@ -97,16 +97,18 @@ describe("recovery and remote editing activity", () => {
       DRAFT_MEDIA: f.bucket,
       GITHUB_WEBHOOK_SECRET: secret,
       EDITOR_REPOSITORY: "test/repo",
+      EDITOR_REPOSITORY_ID: "1179212752",
+      EDITOR_INSTALLATION_ACCOUNT_ID: "10",
       GITHUB_CLIENT_ID: "fixture",
       GITHUB_CLIENT_SECRET: "fixture",
       SESSION_SECRET: "synthetic-test-secret-with-sufficient-length",
-      OWNER_GITHUB_ID: "fixture",
+      OWNER_GITHUB_ID: "10",
       EDITOR_ORIGIN: "https://example.test",
     } satisfies Environment;
     const body = JSON.stringify({
       ref: "refs/heads/content/article",
       after: "b".repeat(40),
-      repository: { full_name: "test/repo" },
+      repository: { id: 1179212752, full_name: "test/repo", owner: { id: 10 } },
       commits: [{ modified: [draftPath(contentId)] }],
     });
     const key = await crypto.subtle.importKey(

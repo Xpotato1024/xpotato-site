@@ -7,6 +7,8 @@
   "vars": {
     "EDITOR_ORIGIN": "https://xpotato.net",
     "EDITOR_REPOSITORY": "Xpotato1024/xpotato-site",
+    "EDITOR_REPOSITORY_ID": "1179212752",
+    "EDITOR_INSTALLATION_ACCOUNT_ID": "190472511",
     "OWNER_GITHUB_ID": "190472511",
     "GITHUB_CLIENT_ID": "",
     "GC_ENABLED": "false"

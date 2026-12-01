@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { editorGitHubPermissions, verifyGitHubInstallation } from "./github-access.js";
-import { callback, seal } from "./auth.js";
+import { callback, seal, session } from "./auth.js";
 import { connectionStatus } from "./connection.js";
 import { MemoryBucket } from "./test-bucket.js";
 import { GitRepository } from "@xpotato/editor-core/git";
@@ -15,6 +15,8 @@ const environment = (): Environment => ({
   SESSION_SECRET: "fixture-session-encryption-key-at-least-32-characters",
   EDITOR_ORIGIN: "https://editor.example",
   EDITOR_REPOSITORY: "owner/site",
+  EDITOR_REPOSITORY_ID: "1179212752",
+  EDITOR_INSTALLATION_ACCOUNT_ID: "9",
   GC_ENABLED: "false",
 });
 function fixture() {
@@ -26,7 +28,10 @@ function fixture() {
     suspended_at: null as string | null,
     permissions: { ...editorGitHubPermissions } as Record<string, string>,
   };
-  const repos = { total_count: 1, repositories: [{ full_name: "owner/site" }] };
+  const repos = {
+    total_count: 1,
+    repositories: [{ id: 1179212752, full_name: "owner/site", owner: { id: 9 } }],
+  };
   const paths: string[] = [];
   const transport = (async (url: string | URL | Request, options?: RequestInit) => {
     // GitHubの全通信で自動redirectをせず、資格情報を別ホストへ転送しない。
@@ -48,6 +53,50 @@ describe("GitHub App connection", () => {
     const f = fixture();
     expect(await verifyGitHubInstallation("private-token", environment(), f.transport)).toBe(45);
     expect(f.paths).toEqual(["/user/installations", "/user/installations/45/repositories"]);
+  });
+  it("authorizes the individual editor through the separately configured organization installation", async () => {
+    const f = fixture();
+    const env = {
+      ...environment(),
+      EDITOR_REPOSITORY: "org/site",
+      EDITOR_INSTALLATION_ACCOUNT_ID: "22",
+    };
+    f.installation.account.id = 22;
+    Object.assign(f.repos.repositories[0]!, { full_name: "org/site", owner: { id: 22 } });
+    const state = await seal(
+      { state: "random-state", verifier: "proof-verifier", expires: Date.now() + 60000 },
+      env.SESSION_SECRET,
+    );
+    const response = await callback(
+      new Request(
+        env.EDITOR_ORIGIN + "/editor-api/auth/callback?state=random-state&code=temporary",
+        {
+          headers: { Cookie: "__Host-xpotato-editor-oauth=" + state },
+        },
+      ),
+      env,
+      f.transport,
+    );
+    const sent = response.headers
+      .getSetCookie()
+      .find((cookie) => /^__Host-xpotato-editor=/.test(cookie));
+    expect(sent).toBeDefined();
+    const authenticated = new Request(env.EDITOR_ORIGIN + "/editor-api/session", {
+      headers: { Cookie: sent!.split(";")[0]! },
+    });
+    expect((await session(authenticated, env)).userId).toBe("9");
+    await expect(session(authenticated, environment())).rejects.toMatchObject({
+      code: "AUTH_EXPIRED",
+    });
+    f.repos.repositories[0]!.id++;
+    await expect(verifyGitHubInstallation("fixture", env, f.transport)).rejects.toMatchObject({
+      code: "GITHUB_INSTALLATION_SCOPE",
+    });
+    f.repos.repositories[0]!.id--;
+    f.installation.account.id = 9;
+    await expect(verifyGitHubInstallation("fixture", env, f.transport)).rejects.toMatchObject({
+      code: "GITHUB_INSTALLATION_REQUIRED",
+    });
   });
   it.each([
     "all",

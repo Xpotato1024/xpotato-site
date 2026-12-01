@@ -64,7 +64,7 @@ export function useGitWorkspace(
   const [auth, setAuth] = useState<LoginState>({
     authenticated: false,
     configured: false,
-    repository: "Xpotato1024/xpotato-site",
+    repository: "",
   });
   const [branches, setBranches] = useState<string[]>(["main"]);
   const [sourceBranch, setSourceBranchState] = useState("main");

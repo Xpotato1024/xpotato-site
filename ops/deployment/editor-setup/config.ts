@@ -1,3 +1,4 @@
+import { readApprovedSiteCheckout } from "../site-checkout.js";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { execFileSync, spawnSync } from "node:child_process";
 import { resolve, join } from "node:path";
@@ -40,7 +41,8 @@ export function sourceIdentity(root: string, repository: string) {
 }
 
 export async function loadEditorSetup(siteRoot: string, serverRoot: string) {
-  const site = sourceIdentity(siteRoot, "Xpotato1024/xpotato-site");
+  const checkout = readApprovedSiteCheckout(siteRoot);
+  const site = sourceIdentity(siteRoot, checkout.repository);
   const server = sourceIdentity(serverRoot, "Xpotato1024/Xpotato-Server");
   const handoff = await readFile(
     join(siteRoot, "docs/architecture/infrastructure-handoff.md"),
@@ -61,7 +63,8 @@ export async function loadEditorSetup(siteRoot: string, serverRoot: string) {
     readFile(join(serverRoot, "inventory/desired/cloudflare.yaml"), "utf8").then(parse),
   ]);
   const target = provider.editorTarget(editor, current, desired.website) as EditorTarget;
-  return { siteRoot, serverRoot, site, server, target, provider };
+  if (target.repository !== checkout.repository) throw Error("CMS_PROVIDER_REPOSITORY_MISMATCH");
+  return { siteRoot, serverRoot, site, server, checkout, target, provider };
 }
 
 export function requireMergedSources(setup: Awaited<ReturnType<typeof loadEditorSetup>>) {
@@ -73,7 +76,7 @@ export function requireMergedSources(setup: Awaited<ReturnType<typeof loadEditor
 }
 
 export async function writeEditorConfig(setup: Awaited<ReturnType<typeof loadEditorSetup>>) {
-  const { siteRoot, target } = setup;
+  const { siteRoot, target, checkout } = setup;
   const template = JSON.parse(
     await readFile(join(siteRoot, "apps/editor-api/wrangler.jsonc"), "utf8"),
   );
@@ -91,6 +94,8 @@ export async function writeEditorConfig(setup: Awaited<ReturnType<typeof loadEdi
     vars: {
       EDITOR_ORIGIN: target.origin,
       EDITOR_REPOSITORY: target.repository,
+      EDITOR_REPOSITORY_ID: checkout.repositoryId,
+      EDITOR_INSTALLATION_ACCOUNT_ID: checkout.ownerId,
       OWNER_GITHUB_ID: target.ownerGitHubId,
       GC_ENABLED: "false",
     },

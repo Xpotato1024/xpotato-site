@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   assessTrustedSiteDispatch,
+  isTrustedLegacySiteRunner,
   LEGACY_ARTIFACT_NAMESPACE,
 } from "./proposed-site-identity-policy.mjs";
 
@@ -111,5 +112,36 @@ test("missing context fails closed and unrelated caller-selected target is ignor
   assert.equal(
     assessTrustedSiteDispatch({ ...nominal, targetRepository: "arbitrary/repo" }).liveRepository,
     nominal.repository,
+  );
+});
+
+test("production cutover is still closed even with an approved target identity", () => {
+  const env = {
+    GITHUB_REPOSITORY_ID: "1179212752",
+    GITHUB_REPOSITORY_OWNER_ID: "190472511",
+    GITHUB_REPOSITORY: "Xpotato1024/xpotato-site",
+    GITHUB_ACTOR_ID: "190472511",
+    GITHUB_ACTOR: "Xpotato1024",
+    GITHUB_TRIGGERING_ACTOR: "Xpotato1024",
+    GITHUB_EVENT_NAME: "schedule",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_RUN_ATTEMPT: "1",
+  };
+  assert.equal(isTrustedLegacySiteRunner(env, "schedule"), true);
+  assert.equal(isTrustedLegacySiteRunner(env, "workflow_dispatch"), false);
+  assert.equal(
+    isTrustedLegacySiteRunner(
+      { ...env, GITHUB_REPOSITORY: newSlug, GITHUB_REPOSITORY_OWNER_ID: "362107190" },
+      "schedule",
+    ),
+    false,
+  );
+  assert.equal(
+    isTrustedLegacySiteRunner({ ...env, GITHUB_REPOSITORY_ID: "1179212753" }, "schedule"),
+    false,
+  );
+  assert.equal(
+    isTrustedLegacySiteRunner({ ...env, GITHUB_ACTOR_ID: undefined }, "schedule"),
+    false,
   );
 });

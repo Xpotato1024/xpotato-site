@@ -1,4 +1,5 @@
 import { pathToFileURL } from "node:url";
+import { resolveApprovedSiteCheckout } from "../deployment/proposed-site-identity-policy.mjs";
 
 // This is only the fixed Hosted CI packaging barrier, not a task scheduler.
 // package.json owns commands; ci.yml starts these independent jobs. Never use
@@ -10,7 +11,6 @@ export const hostedGateJobs = Object.freeze([
   "publication-fixtures",
   "common-tool",
 ]);
-const repository = "Xpotato1024/xpotato-site";
 const workflow = "vNext CI";
 const workflowPath = ".github/workflows/ci.yml";
 const allowedJobs = new Set([
@@ -29,9 +29,14 @@ const fail = (message) => {
 };
 
 export function hostedGateContext(env = process.env) {
+  const identity = resolveApprovedSiteCheckout({
+    repository: env.GITHUB_REPOSITORY,
+    repositoryId: env.GITHUB_REPOSITORY_ID,
+    ownerId: env.GITHUB_REPOSITORY_OWNER_ID,
+  });
   if (
     env.GITHUB_ACTIONS !== "true" ||
-    env.GITHUB_REPOSITORY !== repository ||
+    !identity ||
     env.GITHUB_WORKFLOW !== workflow ||
     env.GITHUB_JOB !== "producer"
   )
@@ -48,6 +53,7 @@ export function hostedGateContext(env = process.env) {
   )
     fail("unsupported event/ref");
   return Object.freeze({
+    identity,
     runId: env.GITHUB_RUN_ID,
     attempt: Number(env.GITHUB_RUN_ATTEMPT),
     sourceSha: env.RELEASE_SOURCE_SHA,
@@ -60,9 +66,9 @@ export function assertHostedRun(run, context) {
   if (
     String(run?.id) !== context.runId ||
     run?.run_attempt !== context.attempt ||
-    run?.repository?.full_name !== repository ||
-    !Number.isSafeInteger(run?.repository?.id) ||
-    run.repository.id < 1 ||
+    run?.repository?.full_name !== context.identity.repository ||
+    run?.repository?.id !== Number(context.identity.repositoryId) ||
+    run?.repository?.owner?.id !== Number(context.identity.ownerId) ||
     run?.name !== workflow ||
     run?.path !== workflowPath ||
     run?.head_sha !== context.sourceSha ||
@@ -155,7 +161,7 @@ export async function waitForHostedGates({
     if (!Number.isFinite(value) || value <= 0 || value > maximum) fail("invalid bounded wait");
   }
   const deadline = now() + timeoutMs;
-  const base = `https://api.github.com/repos/${repository}/actions/runs/${context.runId}/attempts/${context.attempt}`;
+  const base = `https://api.github.com/repos/${context.identity.repository}/actions/runs/${context.runId}/attempts/${context.attempt}`;
   async function read(url) {
     const remaining = deadline - now();
     if (remaining <= 0) fail("deadline exceeded");

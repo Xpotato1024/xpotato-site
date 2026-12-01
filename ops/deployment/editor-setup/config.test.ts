@@ -58,7 +58,11 @@ export function editorTarget(editor, current, website) {
 }
 `,
   );
-  write(serverRoot, "inventory/desired/website-editor.json", '{"bucket":"private-draft"}');
+  write(
+    serverRoot,
+    "inventory/desired/website-editor.json",
+    '{"bucket":"private-draft","repository":"Xpotato1024/xpotato-site"}',
+  );
   write(serverRoot, "inventory/current/cloudflare.yaml", "accountId: fixture-account\n");
   write(serverRoot, "inventory/desired/cloudflare.yaml", "website:\n  worker: public-site\n");
   const serverRevision = commit(serverRoot, "Accepted provider");
@@ -129,6 +133,20 @@ describe("CMS provider adoption boundary", () => {
     expect(existsSync(setup.marker)).toBe(false);
   });
 
+  it("does not generate configuration when the adopted provider still names the old site", async () => {
+    const setup = fixture();
+    setup.git(
+      setup.siteRoot,
+      "remote",
+      "set-url",
+      "origin",
+      "https://github.com/xpotato-site/xpotato-site",
+    );
+    await expect(loadEditorSetup(setup.siteRoot, setup.serverRoot)).rejects.toThrow(
+      "CMS_PROVIDER_REPOSITORY_MISMATCH",
+    );
+  });
+
   it("loads the adopted provider after main advances with unrelated changes", async () => {
     const setup = fixture();
     setup.write(setup.serverRoot, "unrelated.md", "Later unrelated infrastructure work\n");
@@ -146,6 +164,7 @@ describe("CMS provider adoption boundary", () => {
     });
     expect(loaded.target).toEqual({
       bucket: "private-draft",
+      repository: "Xpotato1024/xpotato-site",
       accountId: "fixture-account",
       siteWorker: "public-site",
     });

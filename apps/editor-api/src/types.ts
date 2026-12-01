@@ -36,6 +36,8 @@ export interface Environment {
   OWNER_GITHUB_ID: string;
   EDITOR_ORIGIN: string;
   EDITOR_REPOSITORY?: string;
+  EDITOR_REPOSITORY_ID?: string;
+  EDITOR_INSTALLATION_ACCOUNT_ID?: string;
   GITHUB_WEBHOOK_SECRET?: string;
   GC_ENABLED?: string;
 }

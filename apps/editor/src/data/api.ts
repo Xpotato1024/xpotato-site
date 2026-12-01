@@ -71,7 +71,7 @@ export async function loginState(): Promise<LoginState> {
       authenticated: false,
       configured: true,
       unavailable: true,
-      repository: "Xpotato1024/xpotato-site",
+      repository: "",
     };
   }
 }

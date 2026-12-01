@@ -31,6 +31,8 @@ const env = (bucket = new MemoryBucket()): Environment => ({
   DRAFT_MEDIA: bucket,
   GITHUB_APP_ID: "123",
   EDITOR_REPOSITORY: "Xpotato1024/xpotato-site",
+  EDITOR_REPOSITORY_ID: "1179212752",
+  EDITOR_INSTALLATION_ACCOUNT_ID: "190472511",
   GITHUB_CLIENT_ID: "fixture-app",
   GITHUB_CLIENT_SECRET: "fixture-secret",
   SESSION_SECRET: "fixture-session-secret-at-least-32-characters",
