@@ -1,3 +1,4 @@
+import { isTrustedLegacySiteRunner } from "./proposed-site-identity-policy.mjs";
 import { assertPublicTargetPlan } from "./shared/public-readback-policy.mjs";
 import { createHash } from "node:crypto";
 import { readFile, readdir, lstat } from "node:fs/promises";
@@ -27,7 +28,7 @@ import {
 export const hashBytes = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export function requireManualRun(env) {
   if (
-    env.GITHUB_REPOSITORY !== authority.repository ||
+    !isTrustedLegacySiteRunner(env, "workflow_dispatch") ||
     env.GITHUB_EVENT_NAME !== "workflow_dispatch" ||
     env.GITHUB_REF !== "refs/heads/main" ||
     env.GITHUB_ACTOR !== "Xpotato1024" ||

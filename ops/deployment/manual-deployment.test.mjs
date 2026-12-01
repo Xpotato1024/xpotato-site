@@ -56,6 +56,9 @@ const selection = {
 };
 const env = {
   GITHUB_REPOSITORY: authority.repository,
+  GITHUB_REPOSITORY_ID: "1179212752",
+  GITHUB_REPOSITORY_OWNER_ID: "190472511",
+  GITHUB_ACTOR_ID: "190472511",
   GITHUB_EVENT_NAME: "workflow_dispatch",
   GITHUB_REF: "refs/heads/main",
   GITHUB_ACTOR: "Xpotato1024",
@@ -152,6 +155,9 @@ function fixture(overrides = {}) {
 test("manual owner/main/first attempt and real recovery acknowledgement are mandatory", () => {
   for (const key of [
     "GITHUB_REPOSITORY",
+    "GITHUB_REPOSITORY_ID",
+    "GITHUB_REPOSITORY_OWNER_ID",
+    "GITHUB_ACTOR_ID",
     "GITHUB_EVENT_NAME",
     "GITHUB_REF",
     "GITHUB_ACTOR",

@@ -77,7 +77,7 @@ python3 ops/deployment/verify-transfer-receipt.py before.json after.json
 
 比較スクリプトはネットワークに接続しない。ルールの実際の適用、成果物の中身の SHA、実配備やサービスの疎通は別に確認する。
 
-## ハードコードを減らす設計案（未実装）
+## 接続先と過去の証跡を分ける方針
 
 「消す」のではなく、変更されにくい ID、環境の接続設定、過去の記録を分ける。デプロイ権限を、呼び出し側の自由な入力や API の文字列ヘッダーだけで決めない。
 
@@ -85,3 +85,10 @@ python3 ops/deployment/verify-transfer-receipt.py before.json after.json
 - **CMS の環境契約:** 実配備単位で期待 repo ID・完全な owner/name、GitHub App ID と選択済 installation ID/対象 owner を明示し、設定不一致は起動・write を拒否する。GitHub API の `3xx` 拒否を維持。デプロイ済みの旧 frontend が送る repo 名を権限として扱わない。Worker が検証済みの接続先を返し、食い違った frontend には、更新を促すが書込再試行は自動で行わない。空設定時の旧 repo フォールバックは、本番では接続エラーに置換する。
 - **成果物の互換性:** 今後の artifact manifest には実行時 repo ID と作成時 owner/name、commit/run、必要なハッシュを別フィールドで保存。既存 manifest、attestation、release asset/checksum は現状のまま保存し、新 owner に書き換えない。旧・新両形式を読む際は、旧形式は旧 owner と既存の信頼済み証跡に限定、新形式は repo ID と作成時の slug/commit/run の一致を検証する。新 owner の名前を旧 release manifest に一括置換するとバイト列・digest・署名が変わる。以後の release との混在は旧 artifact の readback と新 artifact の dry-run を両方通して確かめる。
 - **切替リハーサル:** 本番 Cloudflare トークンと本番デプロイ環境へアクセスしない stage/dry-run。旧/新 slug + 同一 ID、別 ID + 同名、別 actor・再実行、古い frontend + 新 Worker、旧 Worker + 新 frontend、CMS App 未選択・owner/installation 不一致、API redirect、draft の既存参照と非公開保存を試験。移管前後の短い混在期間に安全に動かせない組み合わせは、誤った repo への書込より fail-closed を優先する。互換期間と旧参照を除く条件を明記する。
+
+## この PR の実装範囲と切替条件
+
+- デプロイ・監視の入口は repository / owner / actor の ID を照合する。ただし、旧成果物と監視証跡の互換性が揃うまで、新 org からの本番実行は許可しない。
+- CMS の OWNER_GITHUB_ID はログインできる本人の ID。別の EDITOR_INSTALLATION_ACCOUNT_ID は GitHub App の設置先、EDITOR_REPOSITORY_ID は既存 repo の不変 ID。設置先が変わると旧 Cookie は使わず、GitHub App の対象を照合し直す。R2 下書き・ContentId・Worker ルート・本番配信設定には手を加えない。
+- CMS の配備設定は、対象 checkout と採用済み Xpotato-Server の対象 repo が一致しない限り生成しない。組織用の Server 構成、GitHub App の対象 1 repo、ステージ環境での下書きの再読込・書込確認が必要。
+- CI の成果物生成前ゲートは実行元の ID と GitHub API が返す repo / owner / run / commit を照合する。古い slug への自動リダイレクトは成功として扱わない。古い成果物の署名・台帳の URL と発行時の slug は移管後もそのまま保持する。

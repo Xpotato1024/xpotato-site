@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 export const manualWorkflowSourceSha256 =
-  "c619f40d7f01556c01224fe66c985a2758a444ec99b27762c8cdc210bcb213e2";
+  "60c0e8369fd9a1dc3d7e657d6a56c61ade0b5094f52cc2bfe5e566a519f09e7c";
 // Pure source guard for the reviewed manual-only workflow; no environment or IO.
 export const manualJobGuard =
-  "github.repository == 'Xpotato1024/xpotato-site' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'Xpotato1024' && github.triggering_actor == 'Xpotato1024' && github.run_attempt == 1 && inputs.owner_recovery_ready";
+  "github.repository_id == '1179212752' && github.repository_owner_id == '190472511' && github.actor_id == '190472511' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'Xpotato1024' && github.triggering_actor == 'Xpotato1024' && github.run_attempt == 1 && inputs.owner_recovery_ready";
 export function assertManualWorkflow(text) {
   const fail = () => {
     throw Error("MANUAL_WORKFLOW_BOUNDARY");

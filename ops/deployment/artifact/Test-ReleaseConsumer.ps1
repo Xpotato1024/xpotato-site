@@ -15,7 +15,10 @@ $module = Get-Module ReleaseConsumer
 [void](& $module { param($Path) [void](Get-FullyQualifiedWindowsPath $Path) } $fixtureRoot)
 [void][System.IO.Directory]::CreateDirectory($fixtureRoot)
 $junctionPath = $null
+$fixturePriorActions = [Environment]::GetEnvironmentVariable('GITHUB_ACTIONS')
 try {
+    # Existing fixture receipts are deliberately old-owner regardless of the hosted runner.
+    $env:GITHUB_ACTIONS = 'false'
     & (Join-Path $PSScriptRoot 'Test-ReleaseMetadataFixtures.ps1')
     & (Join-Path $PSScriptRoot 'Test-ReleaseSourceFixtures.ps1')
     Import-Module (Join-Path $PSScriptRoot 'ReleaseConsumer.psm1') -Force
@@ -126,6 +129,7 @@ try {
         }
         function Invoke-GitHubJson {
             param($Client, [string]$Path)
+            if ($Path -ceq '/repos/Xpotato1024/xpotato-site') { return [pscustomobject]@{ id = 1179212752; full_name = 'Xpotato1024/xpotato-site'; owner = [pscustomobject]@{ id = 190472511 } } }
             if ($Path -ceq '/repos/Xpotato1024/xpotato-site/actions/runs/123/attempts/1') { return $script:Run }
             if ($Path -like '*/attempts/1/jobs?per_page=100') { return [pscustomobject]@{ jobs = @([pscustomobject]@{ name = 'producer'; status = 'completed'; conclusion = 'success' }) } }
             if ($Path -like '*/123/artifacts?per_page=100&page=1') {
@@ -294,7 +298,7 @@ try {
             [void](Expand-ReleaseArchive $script:ArchivePath $stageRoot)
             $script:Run = [pscustomobject]@{
                 id = 123; run_attempt = 1; name = 'vNext CI'; path = '.github/workflows/ci.yml'; event = 'push'; status = 'completed'; conclusion = 'success'
-                head_sha = $script:SourceSha; head_branch = 'main'; repository = [pscustomobject]@{ id = 999; full_name = 'Xpotato1024/xpotato-site' }
+                head_sha = $script:SourceSha; head_branch = 'main'; repository = [pscustomobject]@{ id = 1179212752; full_name =  'Xpotato1024/xpotato-site' }
             }
             $script:Artifact = [pscustomobject]@{
                 id = 456; name = 'site-release-123-1'; expired = $false; expires_at = $script:Expiry
@@ -311,7 +315,7 @@ try {
             [System.IO.File]::WriteAllText($identityPath, (ConvertTo-Json -InputObject $identity -Depth 5), [System.Text.UTF8Encoding]::new($false))
             $context = [pscustomobject]@{
                 Mode = 'Production'; RunId = '123'; RunAttempt = 1; ArtifactId = '456'; SourceSha = $script:SourceSha; ExpectedDigest = $script:Digest
-                Event = 'push'; HeadBranch = 'main'; ProductionEligible = $true; Expiration = $script:Expiry
+                Event = 'push'; HeadBranch = 'main'; ProductionEligible = $true; Expiration = $script:Expiry; LiveRepository = 'Xpotato1024/xpotato-site'
             }
             Assert-Fixture 'packaged config and source lock policy' { $null = Assert-PackageMatchesSource $stageRoot $context ([System.Net.Http.HttpClient]::new()) }
 
@@ -351,6 +355,7 @@ try {
         }
     } $fixtureRoot $repoRoot
 } finally {
+    [Environment]::SetEnvironmentVariable('GITHUB_ACTIONS', $fixturePriorActions)
     if ($junctionPath -and (Test-Path -LiteralPath $junctionPath)) { Remove-Item -LiteralPath $junctionPath -Force }
     if ([System.IO.Directory]::Exists($fixtureRoot)) { [System.IO.Directory]::Delete($fixtureRoot, $true) }
 }

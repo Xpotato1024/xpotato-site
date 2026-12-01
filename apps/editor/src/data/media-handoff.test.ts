@@ -76,7 +76,7 @@ async function fixture() {
   const bucket = new MemoryBucket();
   const session = {
     login: "fixture",
-    userId: "fixture-owner",
+    userId: "190472511",
     token: "fixture-only",
     csrf: "fixture-csrf",
     issued: Date.now(),
@@ -90,6 +90,8 @@ async function fixture() {
     OWNER_GITHUB_ID: session.userId,
     EDITOR_ORIGIN: origin,
     EDITOR_REPOSITORY: "fixture/editor",
+    EDITOR_REPOSITORY_ID: "1179212752",
+    EDITOR_INSTALLATION_ACCOUNT_ID: "190472511",
     GC_ENABLED: "false",
   };
   const handler = createHandler({

@@ -1,3 +1,4 @@
+import { isTrustedLegacySiteRunner } from "../proposed-site-identity-policy.mjs";
 // Public execution approval is separate from the immutable private baseline.
 import {
   fingerprint,
@@ -54,7 +55,7 @@ export function prepareApprovedBaseline(baselineJson, approval) {
 }
 export function validateRuntimeContext(env, eventName, checkedOutSha) {
   if (
-    env.GITHUB_REPOSITORY !== "Xpotato1024/xpotato-site" ||
+    !isTrustedLegacySiteRunner(env, eventName) ||
     env.GITHUB_REF !== "refs/heads/main" ||
     env.GITHUB_EVENT_NAME !== eventName ||
     env.GITHUB_ACTOR !== "Xpotato1024" ||
