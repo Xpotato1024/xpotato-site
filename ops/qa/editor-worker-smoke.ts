@@ -47,6 +47,8 @@ const createRuntime = () =>
                 OWNER_GITHUB_ID: "190472511",
                 EDITOR_ORIGIN: origin,
                 EDITOR_REPOSITORY: "Xpotato1024/xpotato-site",
+                EDITOR_REPOSITORY_ID: "1179212752",
+                EDITOR_INSTALLATION_ACCOUNT_ID: "190472511",
                 GC_ENABLED: "false",
               }).map(([name, value]) => [name, { type: "text" as const, value }]),
             ),

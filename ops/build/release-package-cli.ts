@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateVnextWranglerConfig } from "../../packages/site-validators/src/delivery/deployment-config.js";
 import { readPublicArtifactTargets } from "../deployment/manual-deployment.mjs";
+import { resolveApprovedSiteCheckout } from "../deployment/proposed-site-identity-policy.mjs";
 import { assertPublicationPlan } from "../deployment/publication-plan.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -24,11 +25,12 @@ const sourceSha = execFileSync("git", ["rev-parse", "HEAD"], {
   encoding: "utf8",
 }).trim();
 if (sourceSha !== env("RELEASE_SOURCE_SHA")) throw new Error("Checkout/source mismatch");
-if (
-  env("GITHUB_REPOSITORY") !== "Xpotato1024/xpotato-site" ||
-  env("GITHUB_WORKFLOW") !== "vNext CI"
-)
-  throw new Error("Unexpected producer");
+const producer = resolveApprovedSiteCheckout({
+  repository: env("GITHUB_REPOSITORY"),
+  repositoryId: env("GITHUB_REPOSITORY_ID"),
+  ownerId: env("GITHUB_REPOSITORY_OWNER_ID"),
+});
+if (!producer || env("GITHUB_WORKFLOW") !== "vNext CI") throw new Error("Unexpected producer");
 const config = await readFile(join(root, "apps/site/wrangler.jsonc"), "utf8");
 const errors = validateVnextWranglerConfig(config, join(root, "apps/site"));
 if (errors.length) throw new Error(errors.join("\n"));
@@ -51,7 +53,7 @@ const run = env("GITHUB_RUN_ID");
 const release = {
   schemaVersion: 1,
   releaseContract: "xpotato-site-release-v1",
-  repository: env("GITHUB_REPOSITORY"),
+  repository: producer.repository,
   sourceSha,
   serverAuthoritySha,
   workflowName: env("GITHUB_WORKFLOW"),
@@ -70,7 +72,7 @@ const release = {
   validation: {
     source: "PASS",
     final: "PASS",
-    reference: `https://github.com/Xpotato1024/xpotato-site/actions/runs/${run}/attempts/${env("GITHUB_RUN_ATTEMPT")}`,
+    reference: `https://github.com/${producer.repository}/actions/runs/${run}/attempts/${env("GITHUB_RUN_ATTEMPT")}`,
   },
 };
 await writeFile(join(output, "release.json"), JSON.stringify(release, null, 2) + "\n");

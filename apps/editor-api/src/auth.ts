@@ -1,3 +1,4 @@
+import { repositoryTarget } from "./repository-target.js";
 import { verifyGitHubInstallation } from "./github-access.js";
 import { APIError, type Environment, type Session } from "./types.js";
 const cookieName = "__Host-xpotato-editor",
@@ -60,7 +61,7 @@ const makeCookie = (name: string, value: string, maxAge: number) =>
 export function configured(env: Environment): boolean {
   return Boolean(
     /^[1-9][0-9]*$/u.test(env.GITHUB_APP_ID ?? "") &&
-    env.EDITOR_REPOSITORY &&
+    repositoryTarget(env) &&
     env.GITHUB_CLIENT_ID &&
     env.GITHUB_CLIENT_SECRET &&
     env.OWNER_GITHUB_ID &&
@@ -78,6 +79,7 @@ const lifetimeSeconds = 14 * 24 * 60 * 60;
 const refreshWindowMs = 5 * 60 * 1000;
 const credentialPrefix = "internal/auth-sessions/v1/";
 interface Ticket {
+  repositoryBinding?: string;
   sid: string;
   login: string;
   userId: string;
@@ -214,6 +216,20 @@ export async function session(
   const value = cookies(request).get(cookieName);
   if (!value) throw new APIError("AUTH_REQUIRED", 401);
   const result = await unseal<Session & Partial<Ticket>>(value, env.SESSION_SECRET);
+  const target = repositoryTarget(env)!;
+  const binding = [
+    env.GITHUB_APP_ID,
+    target.accountId,
+    target.repositoryId,
+    target.repository,
+  ].join(":");
+  // 既存の個人所有時のCookieは期限まで維持。組織への切替後はAppの照合からやり直す。
+  if (
+    result.repositoryBinding !== binding &&
+    (result.repositoryBinding !== undefined || target.accountId !== env.OWNER_GITHUB_ID)
+  ) {
+    throw new APIError("AUTH_EXPIRED", 401);
+  }
   const now = Date.now();
   if (result.sid) {
     verifyTicket(result as Ticket, env, now);
@@ -372,7 +388,14 @@ export async function callback(
     issued: now,
     expires: now + maxAge * 1000,
   };
-  let browserCookie: unknown = identity;
+  const target = repositoryTarget(env)!;
+  const repositoryBinding = [
+    env.GITHUB_APP_ID,
+    target.accountId,
+    target.repositoryId,
+    target.repository,
+  ].join(":");
+  let browserCookie: unknown = { ...identity, repositoryBinding };
   if (renewable) {
     const sid = nonce();
     const credentials: Credentials = {
@@ -389,6 +412,7 @@ export async function callback(
     );
     if (!saved) throw new APIError("AUTH_SESSION_STORE_FAILED", 503);
     const ticket: Ticket = {
+      repositoryBinding,
       sid,
       userId: identity.userId,
       login: identity.login,

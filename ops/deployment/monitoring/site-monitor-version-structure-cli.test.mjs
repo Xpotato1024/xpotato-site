@@ -15,6 +15,9 @@ const sourceSha = "c".repeat(40);
 const context = {
   SITE_VERSION_STRUCTURE_AUTHORIZATION: "owner-approved-version-only-structure",
   GITHUB_REPOSITORY: "Xpotato1024/xpotato-site",
+  GITHUB_REPOSITORY_ID: "1179212752",
+  GITHUB_REPOSITORY_OWNER_ID: "190472511",
+  GITHUB_ACTOR_ID: "190472511",
   GITHUB_REF: "refs/heads/main",
   GITHUB_EVENT_NAME: "workflow_dispatch",
   GITHUB_ACTOR: "Xpotato1024",

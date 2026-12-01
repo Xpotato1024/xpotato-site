@@ -13,6 +13,8 @@ const environment = (): Environment => ({
   OWNER_GITHUB_ID: "190472511",
   EDITOR_ORIGIN: "https://xpotato.example",
   EDITOR_REPOSITORY: repository,
+  EDITOR_REPOSITORY_ID: "1179212752",
+  EDITOR_INSTALLATION_ACCOUNT_ID: "190472511",
 });
 const request = (headers: HeadersInit = { Authorization: "Bearer " + token }) =>
   new Request("https://xpotato.example/editor-api/cli/media-handoff", {
@@ -23,7 +25,12 @@ const success = (url: RequestInfo | URL) =>
   Response.json(
     String(url).endsWith("/user")
       ? { id: 190472511, login: "Xpotato1024" }
-      : { full_name: repository, permissions: { push: true } },
+      : {
+          id: 1179212752,
+          full_name: repository,
+          owner: { id: 190472511 },
+          permissions: { push: true },
+        },
   );
 
 describe("CLI owner authentication has an independent, request-only credential boundary", () => {
@@ -93,9 +100,26 @@ describe("CLI owner authentication has an independent, request-only credential b
   });
 
   it.each([
-    { full_name: "someone/else", permissions: { push: true } },
-    { full_name: repository, permissions: { push: false } },
-    { full_name: repository, permissions: { push: "true" } },
+    {
+      id: 1179212753,
+      full_name: repository,
+      owner: { id: 190472511 },
+      permissions: { push: true },
+    },
+    { id: 1179212752, full_name: repository, owner: { id: 999 }, permissions: { push: true } },
+    { id: 1179212752, full_name: "someone/else", permissions: { push: true } },
+    {
+      id: 1179212752,
+      full_name: repository,
+      owner: { id: 190472511 },
+      permissions: { push: false },
+    },
+    {
+      id: 1179212752,
+      full_name: repository,
+      owner: { id: 190472511 },
+      permissions: { push: "true" },
+    },
     { full_name: repository },
   ])("requires the configured repository and push permission", async (repo) => {
     const fetcher = vi.fn(async (url: RequestInfo | URL) =>

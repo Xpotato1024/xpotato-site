@@ -17,8 +17,12 @@ const article = "content/articles/example.mdx";
 const env = {
   GITHUB_EVENT_NAME: "pull_request",
   GITHUB_REPOSITORY: "Xpotato1024/xpotato-site",
+  GITHUB_REPOSITORY_ID: "1179212752",
+  GITHUB_REPOSITORY_OWNER_ID: "190472511",
   PR_HEAD_REPOSITORY: "Xpotato1024/xpotato-site",
   PR_BASE_REPOSITORY: "Xpotato1024/xpotato-site",
+  PR_HEAD_REPOSITORY_ID: "1179212752",
+  PR_BASE_REPOSITORY_ID: "1179212752",
   PR_BASE_REF: "main",
   GITHUB_REF: "refs/pull/234/merge",
   EXPECTED_HEAD: head,
@@ -87,6 +91,19 @@ function withRepository(run) {
   }
 }
 
+test("the same-repository draft lane is retained after transfer, not granted to a lookalike", () => {
+  const name = "xpotato-site/xpotato-site";
+  const moved = {
+    ...env,
+    GITHUB_REPOSITORY: name,
+    GITHUB_REPOSITORY_OWNER_ID: "362107190",
+    PR_HEAD_REPOSITORY: name,
+    PR_BASE_REPOSITORY: name,
+  };
+  assert.equal(decision({ env: moved }).article, true);
+  assert.equal(decision({ env: { ...moved, PR_BASE_REPOSITORY_ID: "42" } }).article, false);
+});
+
 test("candidate selection requires an exact PR identity and offers no semantic approval", () => {
   assert.equal(decision().article, true);
   assert.match(decision().reason, /semantic admission required/u);
@@ -96,6 +113,8 @@ test("candidate selection requires an exact PR identity and offers no semantic a
     { env: { ...env, GITHUB_EVENT_NAME: "workflow_dispatch" } },
     { env: { ...env, GITHUB_REPOSITORY: "attacker/other" } },
     { env: { ...env, PR_HEAD_REPOSITORY: "attacker/fork" } },
+    { env: { ...env, PR_HEAD_REPOSITORY_ID: "42" } },
+    { env: { ...env, GITHUB_REPOSITORY_OWNER_ID: "42" } },
     { env: { ...env, PR_HEAD_REPOSITORY: undefined } },
     { env: { ...env, PR_BASE_REPOSITORY: "attacker/other" } },
     { env: { ...env, PR_BASE_REF: "feature" } },

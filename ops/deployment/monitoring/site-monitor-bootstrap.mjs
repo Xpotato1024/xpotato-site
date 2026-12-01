@@ -1,3 +1,4 @@
+import { isTrustedLegacySiteRunner } from "../proposed-site-identity-policy.mjs";
 // Explicitly approved manual bootstrap only. No scheduler, writes or ambient IO.
 import { createIntegrityMonitor } from "./site-integrity-monitor.mjs";
 import {
@@ -18,7 +19,7 @@ const exact = (v, keys) =>
 export function validateBootstrapContext(env) {
   if (
     env.SITE_MONITOR_AUTHORIZATION !== "owner-approved-single-monitor-bootstrap" ||
-    env.GITHUB_REPOSITORY !== "Xpotato1024/xpotato-site" ||
+    !isTrustedLegacySiteRunner(env, "workflow_dispatch") ||
     env.GITHUB_REF !== "refs/heads/main" ||
     env.GITHUB_EVENT_NAME !== "workflow_dispatch" ||
     env.GITHUB_ACTOR !== "Xpotato1024" ||

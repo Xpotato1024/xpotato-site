@@ -1,7 +1,11 @@
+import { readApprovedSiteCheckout } from "../deployment/site-checkout.js";
+import {
+  APPROVED_SITE_CHECKOUTS,
+  resolveApprovedSiteCheckout,
+} from "../deployment/proposed-site-identity-policy.mjs";
 import { execFileSync } from "node:child_process";
 import {
   createGitHubTransport,
-  defaultRepository,
   GitRepository,
   assertWorkingBranch,
 } from "@xpotato/editor-core/git";
@@ -32,27 +36,50 @@ export async function runBranchSync(args: string[]) {
     path = values.get("--path") ?? "";
   assertWorkingBranch(branch);
   assertEditablePath(path);
+  const target = readApprovedSiteCheckout(process.cwd());
   // Reuse the existing CLI identity. Never print or persist the token.
   const token = execFileSync("gh", ["auth", "token", "--hostname", "github.com"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   }).trim();
   if (!token) throw Error("GITHUB_AUTH_REQUIRED");
-  const user = await fetch("https://api.github.com/user", {
-    headers: {
-      Authorization: "Bearer " + token,
-      Accept: "application/vnd.github+json",
-      "User-Agent": "Xpotato-Editor-CLI",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
-    redirect: "manual",
-    signal: AbortSignal.timeout(20000),
-  });
+  const github = (path: string) =>
+    fetch("https://api.github.com" + path, {
+      headers: {
+        Authorization: "Bearer " + token,
+        Accept: "application/vnd.github+json",
+        "User-Agent": "Xpotato-Editor-CLI",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      redirect: "manual",
+      signal: AbortSignal.timeout(20000),
+    });
+  const user = await github("/user");
   if (!user.ok) throw Error("GITHUB_AUTH_REQUIRED");
-  const identity = (await user.json()) as { login: string };
-  if (identity.login.toLowerCase() !== defaultRepository.split("/")[0]!.toLowerCase())
-    throw Error("OWNER_REQUIRED");
-  const repository = new GitRepository(createGitHubTransport(token));
+  const identity = (await user.json()) as { id?: unknown };
+  if (identity.id !== Number(APPROVED_SITE_CHECKOUTS.legacy.ownerId)) throw Error("OWNER_REQUIRED");
+  const response = await github("/repos/" + target.repository);
+  if (!response.ok) throw Error("REPOSITORY_IDENTITY_MISMATCH");
+  const observed = (await response.json()) as {
+    id?: unknown;
+    full_name?: unknown;
+    owner?: { id?: unknown };
+    permissions?: { push?: unknown };
+  };
+  if (
+    resolveApprovedSiteCheckout({
+      repository: observed.full_name,
+      repositoryId: observed.id,
+      ownerId: observed.owner?.id,
+    }) !== target ||
+    observed.permissions?.push !== true
+  ) {
+    throw Error("REPOSITORY_IDENTITY_MISMATCH");
+  }
+  const repository = new GitRepository(
+    createGitHubTransport(token, target.repository),
+    target.repository,
+  );
   const snapshot = await repository.snapshot(branch);
   const expectedHead = values.get("--expected-head") ?? snapshot.commit;
   if (expectedHead !== snapshot.commit) throw Error("GIT_CONFLICT");

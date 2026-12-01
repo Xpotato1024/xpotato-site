@@ -1,3 +1,4 @@
+import { matchesRepository, repositoryTarget } from "./repository-target.js";
 import { APIError, type Environment } from "./types.js";
 
 export interface CLIPrincipal {
@@ -25,14 +26,8 @@ export async function authenticateCLI(
   if (!bearer || bearer[1]!.length > 4096) {
     throw new APIError("CLI_AUTH_REQUIRED", 401);
   }
-  if (
-    !/^[1-9][0-9]*$/u.test(env.OWNER_GITHUB_ID) ||
-    !Number.isSafeInteger(Number(env.OWNER_GITHUB_ID)) ||
-    !env.EDITOR_REPOSITORY ||
-    !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(env.EDITOR_REPOSITORY)
-  ) {
-    throw new APIError("CLI_AUTH_NOT_CONFIGURED", 503);
-  }
+  const target = repositoryTarget(env);
+  if (!target) throw new APIError("CLI_AUTH_NOT_CONFIGURED", 503);
   const token = bearer[1]!;
   const read = async (path: string): Promise<Record<string, unknown>> => {
     try {
@@ -78,9 +73,9 @@ export async function authenticateCLI(
   ) {
     throw new APIError("CLI_OWNER_ONLY", 403);
   }
-  const repository = await read("/repos/" + env.EDITOR_REPOSITORY);
+  const repository = await read("/repos/" + target.repository);
   if (
-    repository.full_name !== env.EDITOR_REPOSITORY ||
+    !matchesRepository(repository, target) ||
     !record(repository.permissions) ||
     repository.permissions.push !== true
   ) {
@@ -90,6 +85,6 @@ export async function authenticateCLI(
     userId: String(user.id),
     login: user.login,
     token,
-    repository: env.EDITOR_REPOSITORY,
+    repository: target.repository,
   };
 }

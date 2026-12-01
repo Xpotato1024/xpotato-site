@@ -43,6 +43,9 @@ const baseline = () => ({
 const env = () => ({
   SITE_MONITOR_AUTHORIZATION: "owner-approved-single-monitor-bootstrap",
   GITHUB_REPOSITORY: "Xpotato1024/xpotato-site",
+  GITHUB_REPOSITORY_ID: "1179212752",
+  GITHUB_REPOSITORY_OWNER_ID: "190472511",
+  GITHUB_ACTOR_ID: "190472511",
   GITHUB_REF: "refs/heads/main",
   GITHUB_EVENT_NAME: "workflow_dispatch",
   GITHUB_ACTOR: "Xpotato1024",
@@ -282,6 +285,9 @@ test("workflow preregisters cron but both jobs require the owner runtime gate an
   const guard = boot.match(/^    if: \$\{\{ (.+) \}\}$/m)[1];
   const github = {
       repository: "Xpotato1024/xpotato-site",
+      repository_id: "1179212752",
+      repository_owner_id: "190472511",
+      actor_id: "190472511",
       event_name: "workflow_dispatch",
       ref: "refs/heads/main",
       actor: "Xpotato1024",
@@ -303,7 +309,9 @@ test("workflow preregisters cron but both jobs require the owner runtime gate an
     );
   assert.equal(allows(), true);
   for (const patch of [
-    { repository: "other" },
+    { repository_id: "1179212753" },
+    { repository_owner_id: "362107190" },
+    { actor_id: "7" },
     { event_name: "schedule" },
     { ref: "refs/heads/feature" },
     { actor: "other" },

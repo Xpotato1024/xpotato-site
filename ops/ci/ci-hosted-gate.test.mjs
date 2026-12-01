@@ -13,6 +13,8 @@ import {
 const source = "a".repeat(40);
 const env = {
   GITHUB_ACTIONS: "true",
+  GITHUB_REPOSITORY_ID: "1179212752",
+  GITHUB_REPOSITORY_OWNER_ID: "190472511",
   GITHUB_REPOSITORY: "Xpotato1024/xpotato-site",
   GITHUB_WORKFLOW: "vNext CI",
   GITHUB_JOB: "producer",
@@ -27,7 +29,7 @@ const context = hostedGateContext(env);
 const run = () => ({
   id: 123,
   run_attempt: 2,
-  repository: { id: 42, full_name: env.GITHUB_REPOSITORY },
+  repository: { id: 1179212752, full_name: env.GITHUB_REPOSITORY, owner: { id: 190472511 } },
   name: "vNext CI",
   path: ".github/workflows/ci.yml",
   head_sha: source,
@@ -38,8 +40,8 @@ const run = () => ({
   pull_requests: [
     {
       number: 169,
-      head: { sha: source, repo: { id: 42 } },
-      base: { ref: "main", repo: { id: 42 } },
+      head: { sha: source, repo: { id: 1179212752 } },
+      base: { ref: "main", repo: { id: 1179212752 } },
     },
   ],
 });
@@ -126,6 +128,31 @@ test("PR context uses checked-out source, never the synthetic GITHUB_SHA; main r
   assert.throws(
     () => assertHostedRun({ ...main, head_branch: "feature" }, hostedGateContext(mainEnv)),
     /not main/,
+  );
+});
+
+test("organization route uses the same numeric repo, exact new owner and current run", async () => {
+  const organization = {
+    ...env,
+    GITHUB_REPOSITORY: "xpotato-site/xpotato-site",
+    GITHUB_REPOSITORY_OWNER_ID: "362107190",
+  };
+  const old = run();
+  const modern = {
+    ...old,
+    repository: {
+      ...old.repository,
+      full_name: organization.GITHUB_REPOSITORY,
+      owner: { id: 362107190 },
+    },
+  };
+  const h = harness({ runData: modern });
+  await waitForHostedGates({ ...h.options, env: organization });
+  assert.match(h.calls[0].url, /repos\/xpotato-site\/xpotato-site\//);
+  assert.throws(() => assertHostedRun(old, hostedGateContext(organization)), /mismatch/);
+  assert.throws(
+    () => hostedGateContext({ ...organization, GITHUB_REPOSITORY_ID: "1179212753" }),
+    /caller/,
   );
 });
 

@@ -1,3 +1,4 @@
+import { matchesRepository, repositoryTarget } from "./repository-target.js";
 import { limitedRequestBytes } from "./request-body.js";
 import { DraftStore } from "./state.js";
 import { APIError, type Environment } from "./types.js";
@@ -6,7 +7,7 @@ interface PushEvent {
   ref?: string;
   after?: string;
   deleted?: boolean;
-  repository?: { full_name?: string };
+  repository?: { id?: number; full_name?: string; owner?: { id?: number } };
   commits?: { added?: string[]; modified?: string[]; removed?: string[] }[];
 }
 /** No Git/R2 credentials or article bytes leave the draft boundary. */
@@ -15,7 +16,8 @@ export async function acceptGitHubActivity(
   env: Environment,
   now = Date.now(),
 ): Promise<Response> {
-  if (!env.GITHUB_WEBHOOK_SECRET || !env.DRAFT_MEDIA)
+  const target = repositoryTarget(env);
+  if (!target || !env.GITHUB_WEBHOOK_SECRET || !env.DRAFT_MEDIA)
     throw new APIError("ACTIVITY_SYNC_NOT_CONFIGURED", 503);
   const signature = request.headers.get("X-Hub-Signature-256");
   if (!signature || !/^sha256=[a-f0-9]{64}$/u.test(signature))
@@ -44,7 +46,7 @@ export async function acceptGitHubActivity(
     throw new APIError("JSON_INVALID");
   }
   if (
-    event.repository?.full_name !== env.EDITOR_REPOSITORY ||
+    !matchesRepository(event.repository, target) ||
     !event.ref?.startsWith("refs/heads/content/") ||
     !event.after ||
     !/^[a-f0-9]{40}$/u.test(event.after) ||

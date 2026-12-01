@@ -103,6 +103,8 @@ function fixture() {
     DRAFT_MEDIA: bucket,
     OWNER_GITHUB_ID: principal.userId,
     EDITOR_REPOSITORY: repositoryName,
+    EDITOR_REPOSITORY_ID: "1179212752",
+    EDITOR_INSTALLATION_ACCOUNT_ID: "190472511",
     EDITOR_ORIGIN: origin,
     GITHUB_APP_ID: "123",
     GITHUB_CLIENT_ID: "fixture-client",

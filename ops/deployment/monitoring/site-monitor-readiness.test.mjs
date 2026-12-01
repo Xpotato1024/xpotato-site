@@ -119,6 +119,9 @@ test("a rerun by another triggering actor is rejected before Secret/provider acc
       env: {
         SITE_MONITOR_AUTHORIZATION: "owner-approved-fixed-get-probe",
         GITHUB_REPOSITORY: "Xpotato1024/xpotato-site",
+        GITHUB_REPOSITORY_ID: "1179212752",
+        GITHUB_REPOSITORY_OWNER_ID: "190472511",
+        GITHUB_ACTOR_ID: "190472511",
         GITHUB_REF: "refs/heads/main",
         GITHUB_EVENT_NAME: "workflow_dispatch",
         GITHUB_ACTOR: "Xpotato1024",

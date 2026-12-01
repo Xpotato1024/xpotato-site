@@ -1,3 +1,4 @@
+import { matchesRepository, repositoryTarget } from "./repository-target.js";
 import { APIError, type Environment } from "./types.js";
 
 export const editorGitHubPermissions = Object.freeze({
@@ -22,6 +23,8 @@ export async function verifyGitHubInstallation(
   env: Environment,
   fetcher: typeof fetch = fetch,
 ): Promise<number> {
+  const target = repositoryTarget(env);
+  if (!target) throw new APIError("GITHUB_INSTALLATION_NOT_CONFIGURED", 503);
   const read = async <T>(path: string): Promise<T> => {
     const response = await fetcher("https://api.github.com" + path, {
       headers: {
@@ -46,7 +49,7 @@ export async function verifyGitHubInstallation(
   }
   const matching = listed.installations.filter(
     (item) =>
-      String(item.app_id) === env.GITHUB_APP_ID && String(item.account.id) === env.OWNER_GITHUB_ID,
+      String(item.app_id) === env.GITHUB_APP_ID && item.account?.id === Number(target.accountId),
   );
   if (matching.length !== 1) {
     throw new APIError("GITHUB_INSTALLATION_REQUIRED", 403);
@@ -63,13 +66,14 @@ export async function verifyGitHubInstallation(
   ) {
     throw new APIError("GITHUB_INSTALLATION_PERMISSIONS", 403);
   }
-  const repositories = await read<{ total_count: number; repositories: { full_name: string }[] }>(
-    "/user/installations/" + installed.id + "/repositories?per_page=100",
-  );
+  const repositories = await read<{
+    total_count: number;
+    repositories: { id: number; full_name: string; owner: { id: number } }[];
+  }>("/user/installations/" + installed.id + "/repositories?per_page=100");
   if (
     repositories.total_count !== 1 ||
     repositories.repositories?.length !== 1 ||
-    repositories.repositories[0]!.full_name !== env.EDITOR_REPOSITORY
+    !matchesRepository(repositories.repositories[0], target)
   ) {
     throw new APIError("GITHUB_INSTALLATION_SCOPE", 403);
   }

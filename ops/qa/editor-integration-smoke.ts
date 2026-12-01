@@ -30,7 +30,7 @@ const git = new EditorGitHubFixture(
   bucket = new MemoryBucket();
 const csrf = "synthetic-csrf-only",
   session = {
-    userId: "synthetic-owner",
+    userId: "190472511",
     login: "synthetic-owner",
     token: "synthetic-no-network-token",
     csrf,
@@ -45,6 +45,8 @@ const env: Environment = {
   OWNER_GITHUB_ID: session.userId,
   EDITOR_ORIGIN: "https://fixture.invalid",
   EDITOR_REPOSITORY: "fixture/editor",
+  EDITOR_REPOSITORY_ID: "1179212752",
+  EDITOR_INSTALLATION_ACCOUNT_ID: "190472511",
   GC_ENABLED: "false",
 };
 const handler = createHandler({

@@ -1,5 +1,9 @@
 Set-StrictMode -Version Latest
-$script:Repo = 'Xpotato1024/xpotato-site'
+$script:LegacyRepo = 'Xpotato1024/xpotato-site'
+$script:OrganizationRepo = 'xpotato-site/xpotato-site'
+$script:RepositoryId = '1179212752'
+$script:LegacyOwnerId = '190472511'
+$script:OrganizationOwnerId = '362107190'
 $script:WorkflowName = 'vNext CI'
 $script:WorkflowPath = '.github/workflows/ci.yml'
 $script:ConfigPath = 'apps/site/wrangler.jsonc'
@@ -165,6 +169,21 @@ function Invoke-GitHubJson {
     }
 }
 
+# These are the only API routes. There is no caller-selected URL, redirect or
+# arbitrary environment override. Non-Actions invocations remain legacy-only.
+function Get-LiveReleaseRepository {
+    if ($env:GITHUB_ACTIONS -cne 'true') { return $script:LegacyRepo }
+    if ($env:GITHUB_REPOSITORY_ID -cne $script:RepositoryId) { Stop-ReleaseValidation 'Actions repository ID is not approved.' }
+    if ($env:GITHUB_REPOSITORY -ceq $script:LegacyRepo -and $env:GITHUB_REPOSITORY_OWNER_ID -ceq $script:LegacyOwnerId) { return $script:LegacyRepo }
+    if ($env:GITHUB_REPOSITORY -ceq $script:OrganizationRepo -and $env:GITHUB_REPOSITORY_OWNER_ID -ceq $script:OrganizationOwnerId) { return $script:OrganizationRepo }
+    Stop-ReleaseValidation 'Actions repository and owner do not identify a supported release phase.'
+}
+
+function Assert-ApprovedReleaseRepository {
+    param([string]$Repository)
+    if ($Repository -cne $script:LegacyRepo -and $Repository -cne $script:OrganizationRepo) { Stop-ReleaseValidation 'Release API route is not approved.' }
+}
+
 function Get-GitHubRunContext {
     param(
         [Parameter(Mandatory = $true)][ValidateSet('Candidate', 'Production')][string]$Mode,
@@ -178,11 +197,20 @@ function Get-GitHubRunContext {
     if ($RunId -cnotmatch '^[1-9][0-9]*$' -or $ArtifactId -cnotmatch '^[1-9][0-9]*$' -or $RunAttempt -lt 1) { Stop-ReleaseValidation 'Run, attempt, or artifact identity is invalid.' }
     Assert-Sha40 $SourceSha 'Source SHA'
     Assert-Digest $ExpectedDigest 'Expected archive digest'
-    $run = Invoke-GitHubJson $Client ("/repos/$($script:Repo)/actions/runs/$RunId/attempts/$RunAttempt")
+    $liveRepository = Get-LiveReleaseRepository
+    if ($Mode -ceq 'Production' -and $liveRepository -cne $script:LegacyRepo) { Stop-ReleaseValidation 'Production acquisition is not enabled after transfer.' }
+    # Do not follow a transfer redirect or accept a slug reuse: the repository
+    # API response and the selected attempt must both bind to the same identity.
+    $repo = Invoke-GitHubJson $Client ("/repos/$liveRepository")
+    Assert-HasProperties $repo @('id', 'full_name', 'owner') 'Live repository'
+    Assert-HasProperties $repo.owner @('id') 'Live repository owner'
+    $ownerId = if ($liveRepository -ceq $script:LegacyRepo) { $script:LegacyOwnerId } else { $script:OrganizationOwnerId }
+    if ([string]$repo.id -cne $script:RepositoryId -or [string]$repo.full_name -cne $liveRepository -or [string]$repo.owner.id -cne $ownerId) { Stop-ReleaseValidation 'Live repository identity does not match the approved route.' }
+    $run = Invoke-GitHubJson $Client ("/repos/$liveRepository/actions/runs/$RunId/attempts/$RunAttempt")
     Assert-HasProperties $run @('id', 'run_attempt', 'name', 'path', 'event', 'status', 'head_sha', 'head_branch', 'repository') 'Workflow run'
     Assert-HasProperties $run.repository @('id', 'full_name') 'Workflow repository'
     if ([string]$run.id -cne $RunId -or [int]$run.run_attempt -ne $RunAttempt) { Stop-ReleaseValidation 'Workflow run ID or attempt does not match the selection.' }
-    if ([string]$run.repository.full_name -cne $script:Repo -or [string]$run.name -cne $script:WorkflowName -or [string]$run.path -cne $script:WorkflowPath) { Stop-ReleaseValidation 'Run repository or trusted workflow identity does not match.' }
+    if ([string]$run.repository.full_name -cne $liveRepository -or [string]$run.repository.id -cne $script:RepositoryId -or [string]$run.name -cne $script:WorkflowName -or [string]$run.path -cne $script:WorkflowPath) { Stop-ReleaseValidation 'Run repository or trusted workflow identity does not match.' }
     if ([string]$run.head_sha -cne $SourceSha) { Stop-ReleaseValidation 'Workflow source SHA does not match the caller selection.' }
     if ($Mode -ceq 'Production') {
         if ([string]$run.event -cne 'push' -or [string]$run.head_branch -cne 'main' -or [string]$run.status -cne 'completed' -or [string]$run.conclusion -cne 'success') { Stop-ReleaseValidation 'Production requires a completed successful push run on main.' }
@@ -201,13 +229,13 @@ function Get-GitHubRunContext {
             if ($matchingPr.Count -ne 1) { Stop-ReleaseValidation 'Candidate PR must originate from this repository and target main.' }
         } else { Stop-ReleaseValidation 'Candidate event type is unsupported.' }
     }
-    $jobs = Invoke-GitHubJson $Client ("/repos/$($script:Repo)/actions/runs/$RunId/attempts/$RunAttempt/jobs?per_page=100")
+    $jobs = Invoke-GitHubJson $Client ("/repos/$liveRepository/actions/runs/$RunId/attempts/$RunAttempt/jobs?per_page=100")
     Assert-HasProperties $jobs @('jobs') 'Workflow jobs response'
     $producer = @($jobs.jobs | Where-Object { [string]$_.name -ceq 'producer' })
     if ($producer.Count -ne 1 -or [string]$producer[0].status -cne 'completed' -or [string]$producer[0].conclusion -cne 'success') { Stop-ReleaseValidation 'The producer job for this run attempt has not completed successfully.' }
     $artifact = $null
     for ($page = 1; $page -le 10 -and $null -eq $artifact; $page++) {
-        $listing = Invoke-GitHubJson $Client ("/repos/$($script:Repo)/actions/runs/$RunId/artifacts?per_page=100&page=$page")
+        $listing = Invoke-GitHubJson $Client ("/repos/$liveRepository/actions/runs/$RunId/artifacts?per_page=100&page=$page")
         Assert-HasProperties $listing @('artifacts') 'Workflow artifact listing'
         $hits = @($listing.artifacts | Where-Object { [string]$_.id -ceq $ArtifactId })
         if ($hits.Count -gt 1) { Stop-ReleaseValidation 'Artifact ID is ambiguous in API listing.' }
@@ -228,14 +256,15 @@ function Get-GitHubRunContext {
         Mode = $Mode; RunId = $RunId; RunAttempt = $RunAttempt; ArtifactId = $ArtifactId; SourceSha = $SourceSha
         ExpectedDigest = $ExpectedDigest; Event = [string]$run.event; HeadBranch = [string]$run.head_branch
         ProductionEligible = ([string]$run.event -ceq 'push' -and [string]$run.head_branch -ceq 'main')
-        Expiration = $expiry.ToString('o'); Run = $run; Artifact = $artifact
+        Expiration = $expiry.ToString('o'); Run = $run; Artifact = $artifact; LiveRepository = $liveRepository
     }
 }
 
 function Get-GitHubSourceBytes {
-    param([System.Net.Http.HttpClient]$Client, [string]$Path, [string]$SourceSha)
+    param([System.Net.Http.HttpClient]$Client, [string]$Path, [string]$SourceSha, [string]$LiveRepository = $script:LegacyRepo)
+    Assert-ApprovedReleaseRepository $LiveRepository
     $encodedPath = [System.Uri]::EscapeDataString($Path).Replace('%2F', '/')
-    $content = Invoke-GitHubJson $Client ("/repos/$($script:Repo)/contents/${encodedPath}?ref=$SourceSha")
+    $content = Invoke-GitHubJson $Client ("/repos/$liveRepository/contents/${encodedPath}?ref=$SourceSha")
     Assert-HasProperties $content @('path', 'encoding', 'content') 'Source file response'
     if ([string]$content.path -cne $Path -or [string]$content.encoding -cne 'base64') { Stop-ReleaseValidation 'Source file response path or encoding is unexpected.' }
     try { return ,([Convert]::FromBase64String(([string]$content.content -replace '\s', ''))) }
@@ -247,7 +276,9 @@ function Assert-ReleaseRecord {
     $releaseProperties = @('schemaVersion', 'releaseContract', 'repository', 'sourceSha', 'serverAuthoritySha', 'workflowName', 'workflowPath', 'workflowRunId', 'workflowRunAttempt', 'gitRef', 'event', 'producerOs', 'nodeVersion', 'npmVersion', 'wranglerVersion', 'wranglerConfigPath', 'productionEligible', 'validation')
     Assert-ExactProperties $Release $releaseProperties 'release.json'
     if ([int]$Release.schemaVersion -ne 1 -or [string]$Release.releaseContract -cne $script:ReleaseContract) { Stop-ReleaseValidation 'Release contract version is unsupported.' }
-    if ([string]$Release.repository -cne $script:Repo -or [string]$Release.sourceSha -cne $Context.SourceSha) { Stop-ReleaseValidation 'Release repository or source SHA does not match API identity.' }
+    # Never reinterpret a v1 producer slug as a current API alias. A legacy
+    # artifact presented against a remapped run needs separate provenance.
+    if ([string]$Release.repository -cne $Context.LiveRepository -or [string]$Release.sourceSha -cne $Context.SourceSha) { Stop-ReleaseValidation 'Release repository or source SHA does not match API identity.' }
     if ([string]$Release.serverAuthoritySha -cne $script:AcceptedServerSha) { Stop-ReleaseValidation 'Release Server authority SHA does not match the accepted binding.' }
     if ([string]$Release.workflowName -cne $script:WorkflowName -or [string]$Release.workflowPath -cne $script:WorkflowPath) { Stop-ReleaseValidation 'Release workflow identity is unsupported.' }
     if ([string]$Release.workflowRunId -cne $Context.RunId -or [int]$Release.workflowRunAttempt -ne $Context.RunAttempt) { Stop-ReleaseValidation 'Release run identity does not match API identity.' }
@@ -263,7 +294,7 @@ function Assert-ReleaseRecord {
     }
     Assert-ExactProperties $Release.validation @('source', 'final', 'reference') 'Release validation record'
     if ([string]$Release.validation.source -cne 'PASS' -or [string]$Release.validation.final -cne 'PASS') { Stop-ReleaseValidation 'Release source or final validation did not pass.' }
-    $reference = 'https://github.com/' + $script:Repo + '/actions/runs/' + $Context.RunId + '/attempts/' + $Context.RunAttempt
+    $reference = 'https://github.com/' + [string]$Release.repository + '/actions/runs/' + $Context.RunId + '/attempts/' + $Context.RunAttempt
     if ([string]$Release.validation.reference -cne $reference) { Stop-ReleaseValidation 'Release validation reference does not identify the selected run attempt.' }
     if ($Release.productionEligible -isnot [bool] -or [bool]$Release.productionEligible -ne [bool]$Context.ProductionEligible) { Stop-ReleaseValidation 'Release production eligibility does not match authenticated run metadata.' }
     if ($Context.Mode -ceq 'Production' -and [bool]$Release.productionEligible -ne $true) { Stop-ReleaseValidation 'Selected release is not production eligible.' }
@@ -271,8 +302,8 @@ function Assert-ReleaseRecord {
 }
 
 function Get-SourcePolicy {
-    param([System.Net.Http.HttpClient]$Client, [string]$SourceSha, [string]$ExpectedWranglerVersion)
-    $configBytes = Get-GitHubSourceBytes $Client $script:ConfigPath $SourceSha
+    param([System.Net.Http.HttpClient]$Client, [string]$SourceSha, [string]$ExpectedWranglerVersion, [string]$LiveRepository = $script:LegacyRepo)
+    $configBytes = Get-GitHubSourceBytes $Client $script:ConfigPath $SourceSha $LiveRepository
     $configText = ConvertFrom-StrictUtf8 $configBytes 'Source Wrangler config'
     try { $config = ConvertFrom-Json -InputObject $configText -ErrorAction Stop }
     catch { Stop-ReleaseValidation 'Source Wrangler config is not valid JSON.' }
@@ -283,7 +314,7 @@ function Get-SourcePolicy {
         [string]$config.assets.directory -cne './dist' -or [string]$config.assets.not_found_handling -cne '404-page') {
         Stop-ReleaseValidation 'Wrangler config violates the exact static-site deployment boundary.'
     }
-    $lockBytes = Get-GitHubSourceBytes $Client 'package-lock.json' $SourceSha
+    $lockBytes = Get-GitHubSourceBytes $Client 'package-lock.json' $SourceSha $LiveRepository
     $lockText = ConvertFrom-StrictUtf8 $lockBytes 'Source package lock'
     try {
         $serializer = [System.Web.Script.Serialization.JavaScriptSerializer]::new()
@@ -462,8 +493,9 @@ function Assert-NoReparsePath {
 }
 
 function Save-ArtifactZip {
-    param([System.Net.Http.HttpClient]$ApiClient, [string]$ArtifactId, [string]$Destination, [long]$ExpectedSize)
-    $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, [System.Uri]::new("https://api.github.com/repos/$($script:Repo)/actions/artifacts/$ArtifactId/zip"))
+    param([System.Net.Http.HttpClient]$ApiClient, [string]$ArtifactId, [string]$Destination, [long]$ExpectedSize, [string]$LiveRepository)
+    Assert-ApprovedReleaseRepository $LiveRepository
+    $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, [System.Uri]::new("https://api.github.com/repos/$liveRepository/actions/artifacts/$ArtifactId/zip"))
     $response = $null
     $signedClient = $null
     try {
@@ -522,7 +554,7 @@ function Assert-PackageMatchesSource {
     $releasePath = Join-Path $StagingRoot 'release.json'
     $release = Read-ReleaseJson $releasePath
     $release = Assert-ReleaseRecord $release $Context
-    $policy = Get-SourcePolicy $Client $Context.SourceSha ([string]$release.wranglerVersion)
+    $policy = Get-SourcePolicy $Client $Context.SourceSha ([string]$release.wranglerVersion) $Context.LiveRepository
     if ([string]$release.wranglerVersion -cne $policy.WranglerVersion) { Stop-ReleaseValidation 'Release Wrangler version does not match the source lock.' }
     $artifactConfig = [System.IO.File]::ReadAllBytes((Join-Path $StagingRoot $script:ConfigPath))
     if (-not (Test-ByteArraysEqual $artifactConfig $policy.ConfigBytes)) { Stop-ReleaseValidation 'Packaged Wrangler config bytes differ from source at the selected SHA.' }
@@ -534,7 +566,7 @@ function Write-ReleaseIdentity {
     $identity = [ordered]@{
         identityContract = $script:IdentityContract
         mode = $Context.Mode
-        repository = $script:Repo
+        repository = [string]$Release.repository
         sourceSha = $Context.SourceSha
         workflowPath = $script:WorkflowPath
         runId = $Context.RunId
@@ -569,7 +601,7 @@ function Get-ReleaseArtifact {
     try {
         $context = Get-GitHubRunContext $Mode $RunId $RunAttempt $ArtifactId $SourceSha $ExpectedDigest $client
         $archivePath = Join-Path $root 'archive.zip'
-        Save-ArtifactZip $client $ArtifactId $archivePath ([long]$context.Artifact.size_in_bytes)
+        Save-ArtifactZip $client $ArtifactId $archivePath ([long]$context.Artifact.size_in_bytes) $context.LiveRepository
         Assert-NoReparsePath $archivePath
         if (('sha256:' + (Get-FileSha256 $archivePath)) -cne $ExpectedDigest) { Stop-ReleaseValidation 'Downloaded raw archive SHA-256 does not match the API and caller digest.' }
         $staging = Join-Path $root 'staging'
@@ -588,7 +620,7 @@ function Assert-ReleaseIdentity {
     param($Identity, [pscustomobject]$Context)
     Assert-ExactProperties $Identity @('identityContract', 'mode', 'repository', 'sourceSha', 'workflowPath', 'runId', 'runAttempt', 'artifactId', 'archiveDigest', 'expiresAt', 'event', 'productionEligible', 'releaseContract', 'writtenAt') 'Local release identity'
     if ([string]$Identity.identityContract -cne $script:IdentityContract -or [string]$Identity.mode -cne 'Production') { Stop-ReleaseValidation 'Only a production-acquired identity can pass production handoff.' }
-    if ([string]$Identity.repository -cne $script:Repo -or [string]$Identity.workflowPath -cne $script:WorkflowPath -or [string]$Identity.releaseContract -cne $script:ReleaseContract) { Stop-ReleaseValidation 'Local identity contract is invalid.' }
+    if ([string]$Identity.repository -cne $Context.LiveRepository -or [string]$Identity.workflowPath -cne $script:WorkflowPath -or [string]$Identity.releaseContract -cne $script:ReleaseContract) { Stop-ReleaseValidation 'Local identity contract is invalid.' }
     if ([string]$Identity.sourceSha -cne $Context.SourceSha -or [string]$Identity.runId -cne $Context.RunId -or [int]$Identity.runAttempt -ne $Context.RunAttempt -or [string]$Identity.artifactId -cne $Context.ArtifactId) { Stop-ReleaseValidation 'Local identity does not match authenticated selection.' }
     if ([string]$Identity.event -cne $Context.Event -or $Identity.productionEligible -isnot [bool] -or $Identity.productionEligible -ne $true -or $Context.ProductionEligible -ne $true) { Stop-ReleaseValidation 'Local identity is not production eligible.' }
     Assert-Digest ([string]$Identity.archiveDigest) 'Local archive digest'

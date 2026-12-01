@@ -72,6 +72,9 @@ const gate = () => ({
 const env = () => ({
   SITE_MONITOR_AUTHORIZATION: "separately-approved-readonly-monitor",
   GITHUB_REPOSITORY: repo,
+  GITHUB_REPOSITORY_ID: "1179212752",
+  GITHUB_REPOSITORY_OWNER_ID: "190472511",
+  GITHUB_ACTOR_ID: "190472511",
   GITHUB_REF: "refs/heads/main",
   GITHUB_EVENT_NAME: "schedule",
   GITHUB_ACTOR: "Xpotato1024",
@@ -1036,6 +1039,9 @@ test("actual workflow observation defaults closed, requires ACTIVE/source/contex
     expression = observe.match(/^    if: \$\{\{ (.+) \}\}$/m)[1];
   const github = {
     repository: repo,
+    repository_id: "1179212752",
+    repository_owner_id: "190472511",
+    actor_id: "190472511",
     event_name: "schedule",
     ref: "refs/heads/main",
     actor: "Xpotato1024",
@@ -1062,7 +1068,9 @@ test("actual workflow observation defaults closed, requires ACTIVE/source/contex
   ])
     assert.equal(allows({}, value), false);
   for (const patch of [
-    { repository: "other" },
+    { repository_id: "1179212753" },
+    { repository_owner_id: "362107190" },
+    { actor_id: "7" },
     { event_name: "workflow_dispatch" },
     { ref: "refs/heads/other" },
     { actor: "other" },

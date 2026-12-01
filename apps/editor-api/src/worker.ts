@@ -1,11 +1,7 @@
+import { repositoryTarget } from "./repository-target.js";
 import { connectionStatus } from "./connection.js";
 import { acceptGitHubActivity } from "./webhook.js";
-import {
-  GitRepository,
-  createGitHubTransport,
-  defaultRepository,
-  GitError,
-} from "@xpotato/editor-core/git";
+import { GitRepository, createGitHubTransport, GitError } from "@xpotato/editor-core/git";
 import { APIError, type Environment, type Execution, type Session } from "./types.js";
 import { configured, session, login, callback, logout, assertOrigin } from "./auth.js";
 import { DraftStore } from "./state.js";
@@ -84,14 +80,14 @@ export function createHandler(ports: RuntimePorts = {}) {
             user: current.login,
             csrf: current.csrf,
             expires: current.expires,
-            repository: env.EDITOR_REPOSITORY || defaultRepository,
+            repository: repositoryTarget(env)?.repository ?? "",
           });
         } catch (error) {
           if (error instanceof APIError && [401, 503].includes(error.status)) {
             return json({
               authenticated: false,
               configured: configured(env),
-              repository: env.EDITOR_REPOSITORY || defaultRepository,
+              repository: repositoryTarget(env)?.repository ?? "",
             });
           }
           throw error;
@@ -102,11 +98,13 @@ export function createHandler(ports: RuntimePorts = {}) {
       if (route === "/auth/logout" && request.method === "POST") {
         return await logout(request, env);
       }
+      const target = repositoryTarget(env);
+      if (!target) throw new APIError("GITHUB_CONFIGURATION", 503);
       const repository =
         ports.git?.(current, env) ??
         new GitRepository(
-          createGitHubTransport(current.token, env.EDITOR_REPOSITORY || defaultRepository),
-          env.EDITOR_REPOSITORY || defaultRepository,
+          createGitHubTransport(current.token, target.repository),
+          target.repository,
         );
 
       if (route === "/connection" && request.method === "GET") {

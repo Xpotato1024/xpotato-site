@@ -3,20 +3,32 @@ import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { inspectImpact } from "./ci-impact.mjs";
 import { classify } from "./ci-scope.mjs";
+import { resolveApprovedSiteCheckout } from "../deployment/proposed-site-identity-policy.mjs";
 
 const shaPattern = /^[a-f0-9]{40}$/u;
 const prRefPattern = /^refs\/pull\/[1-9][0-9]*\/merge$/u;
 const sourcePattern =
   /^content\/(articles|notes|projects|tools|pages)\/[a-z0-9][a-z0-9_-]*\.mdx?$/u;
 export const articleIndexPath = "content/registry/editor-content-index.json";
-const repository = "Xpotato1024/xpotato-site";
+function sameRepositoryPr(env) {
+  const expected = resolveApprovedSiteCheckout({
+    repository: env?.GITHUB_REPOSITORY,
+    repositoryId: env?.GITHUB_REPOSITORY_ID,
+    ownerId: env?.GITHUB_REPOSITORY_OWNER_ID,
+  });
+  return (
+    expected &&
+    env.PR_HEAD_REPOSITORY === expected.repository &&
+    env.PR_BASE_REPOSITORY === expected.repository &&
+    env.PR_HEAD_REPOSITORY_ID === expected.repositoryId &&
+    env.PR_BASE_REPOSITORY_ID === expected.repositoryId
+  );
+}
 
 export function boundContentDraftContext(env, actualHead) {
   return (
     env?.GITHUB_EVENT_NAME === "pull_request" &&
-    env?.GITHUB_REPOSITORY === repository &&
-    env?.PR_HEAD_REPOSITORY === repository &&
-    env?.PR_BASE_REPOSITORY === repository &&
+    sameRepositoryPr(env) &&
     env?.PR_BASE_REF === "main" &&
     env?.PR_IS_DRAFT === "true" &&
     typeof env.PR_HEAD_REF === "string" &&
@@ -40,9 +52,7 @@ export function articlePrDecision({ impact, env, actualHead, sourceMode } = {}) 
   if (env?.CI_FORCE_FULL === "true") return unavailable("full CI explicitly requested");
   if (
     env?.GITHUB_EVENT_NAME !== "pull_request" ||
-    env?.GITHUB_REPOSITORY !== repository ||
-    env?.PR_HEAD_REPOSITORY !== repository ||
-    env?.PR_BASE_REPOSITORY !== repository ||
+    !sameRepositoryPr(env) ||
     env?.PR_BASE_REF !== "main" ||
     !prRefPattern.test(env?.GITHUB_REF ?? "") ||
     !shaPattern.test(env?.EXPECTED_HEAD ?? "") ||

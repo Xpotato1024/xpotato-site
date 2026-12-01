@@ -207,9 +207,13 @@ export async function runArticlePrFixture(root = repositoryRoot) {
         env: {
           GITHUB_EVENT_NAME: "pull_request",
           GITHUB_REPOSITORY: "Xpotato1024/xpotato-site",
+          GITHUB_REPOSITORY_ID: "1179212752",
+          GITHUB_REPOSITORY_OWNER_ID: "190472511",
           GITHUB_REF: "refs/pull/1/merge",
           PR_HEAD_REPOSITORY: "Xpotato1024/xpotato-site",
           PR_BASE_REPOSITORY: "Xpotato1024/xpotato-site",
+          PR_HEAD_REPOSITORY_ID: "1179212752",
+          PR_BASE_REPOSITORY_ID: "1179212752",
           PR_BASE_REF: "main",
           EXPECTED_HEAD: head,
           DIFF_BASE: base,

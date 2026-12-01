@@ -13,6 +13,8 @@ const environment = (): Environment => ({
   SESSION_SECRET: "fixture-session-encryption-key-at-least-32-characters",
   EDITOR_ORIGIN: "https://editor.example",
   EDITOR_REPOSITORY: "owner/site",
+  EDITOR_REPOSITORY_ID: "1179212752",
+  EDITOR_INSTALLATION_ACCOUNT_ID: "9",
 });
 function provider(expiresIn = 28800, rejectRefresh = false) {
   let refreshes = 0;
@@ -59,7 +61,7 @@ function provider(expiresIn = 28800, rejectRefresh = false) {
     if (url.pathname === "/user/installations/45/repositories")
       return Response.json({
         total_count: 1,
-        repositories: [{ full_name: "owner/site" }],
+        repositories: [{ id: 1179212752, full_name: "owner/site", owner: { id: 9 } }],
       });
     throw Error("Unexpected provider request");
   }) as typeof fetch;

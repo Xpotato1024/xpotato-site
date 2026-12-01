@@ -43,6 +43,8 @@ async function fixture() {
     GITHUB_CLIENT_ID: "fixture",
     GITHUB_CLIENT_SECRET: "fixture-secret",
     EDITOR_REPOSITORY: "Xpotato1024/xpotato-site",
+    EDITOR_REPOSITORY_ID: "1179212752",
+    EDITOR_INSTALLATION_ACCOUNT_ID: "190472511",
     SESSION_SECRET: "fixture-session-secret-at-least-32-characters",
     OWNER_GITHUB_ID: identity.userId,
     EDITOR_ORIGIN: origin,
