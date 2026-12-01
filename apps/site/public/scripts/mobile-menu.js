@@ -55,6 +55,20 @@
     syncHeaderGeometry();
   });
   fallback.addEventListener("toggle", syncFallback);
+  document.addEventListener("focusin", (event) => {
+    const target = event.target;
+    if (fallback.open && !fallback.contains(target)) {
+      fallback.open = false;
+      syncFallback();
+    }
+    if (!popoverOpen() || button.contains(target) || panel.contains(target)) return;
+    // Let the browser finish moving focus before hiding the popover.
+    setTimeout(() => {
+      if (document.hasFocus() && document.activeElement === target && popoverOpen()) {
+        panel.hidePopover();
+      }
+    }, 0);
+  });
   document.addEventListener("click", (event) => {
     if (fallback.open && event.target instanceof Node && !fallback.contains(event.target)) {
       fallback.open = false;
