@@ -49,16 +49,19 @@ if (form && input && status && results) {
     }
     status.textContent = "検索しています…";
     results.setAttribute("aria-busy", "true");
+    const isCurrent = () => current === request && !composing && input.value.trim() === query;
     try {
-      const matches = searchSearchIndex(await load(), query);
+      const loadedIndex = await load();
+      if (!isCurrent()) return;
+      const matches = searchSearchIndex(loadedIndex, query);
       // 古い非同期検索で、新しい検索・クリア・IME入力の状態を上書きしない。
-      if (current !== request || composing || input.value.trim() !== query) return;
+      if (!isCurrent()) return;
       status.textContent = matches.length ? `${matches.length}件` : "一致する結果はありません。";
       for (const match of matches) {
         results.append(renderSearchResult(document, match));
       }
     } catch {
-      if (current === request && !composing && input.value.trim() === query)
+      if (isCurrent())
         status.textContent = "検索結果を読み込めませんでした。時間をおいて再度お試しください。";
     } finally {
       if (current === request) results.setAttribute("aria-busy", "false");
