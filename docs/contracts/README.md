@@ -27,6 +27,10 @@ The durable content-authoring decision is ADR-0027: portable Markdown/MDX + mana
 - `content-discovery-contract.md`
 - [連載・学習コース](series-contract.md)
 
+## Games / tools
+
+- [ゲーム・ツールのナビゲーション](app-navigation-shell.md) — ヘッダーとメニュー、操作面の配置基準、共通と個別の責務、採用前の検証。
+
 ## CMS editing
 
 - [CMS編集画面](cms-workbench-contract.md) — 作業の入口と原稿に依存しない分類・連載管理、本文と記事情報、入力・添削・履歴、共有CSSプレビューと正式レビューの境界。
