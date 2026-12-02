@@ -9,6 +9,8 @@ canonical_for:
 
 # Architecture Decision Records
 
+- [ADR-0097: サイト共通の外観でゲーム・ツールのメニューを切り替える](0097-app-navigation-shell.md) — Proposed。1段のヘッダー、専用／サイトの切替、既存の公開境界を維持。
+
 - [ADR-0096: ゲームを独立アプリケーション領域として追加する](0096-games-platform-boundary.md) — Proposed。共通core、固定release、予約route、Organization移管境界。
 
 - [ADR-0094: AIのDraft画像登録に既存GitHub認証を使うCLIを追加する](0094-owner-cli-draft-media.md) — Proposed。既存GitHub CLI認証、Draft媒体だけのAPI入口、source・旧hash・revision照合、実bytes再取得。
